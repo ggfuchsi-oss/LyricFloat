@@ -11,7 +11,9 @@ A BakkesMod plugin for Rocket League: the lyrics of the song you play on Spotify
 
 Full-quality clip: [media/lyricfloat-demo.mp4](media/lyricfloat-demo.mp4)
 
-**Download:** get `LyricFloat-1.1.zip` from the [Releases](../../releases) page. It has everything ready to install; the steps are below.
+**Download:** two ways, both on the [Releases](../../releases) page:
+- with [bakkesplugins.com](https://bakkesplugins.com): click **Install** on the Lyric Float page there, then get the small `LyricFloat-setup-1.1.1.zip` (lyrics server + Spotify bridge). On its first start the server downloads the fonts and space pictures (about 26 MB) from the 1.1 release here and checks their SHA-256.
+- by hand: `LyricFloat-1.1.1.zip` has everything; the steps are below.
 
 > Not yet tested on Windows itself (built and tested on Linux with Proton). Reports welcome in Issues.
 
@@ -45,7 +47,9 @@ INSTALL (Windows)
    - Optional: the "Spicy Lyrics" extension from the Spicetify Marketplace gives word-by-word timing.
 
 4. Every time you play: double-click server\start-server.bat and leave that window open.
-   (The first start installs Pillow and fontTools for Python; that needs internet once.)
+   The first start needs internet once: it installs Pillow and fontTools for Python and, if the plugin's
+   fonts and space pictures are missing, downloads them (about 26 MB) from the Lyric Float release on
+   GitHub. Wait for "Fonts and space pictures ready".
 
 5. Start Rocket League, play a song on Spotify. Settings: F2 > Plugins > Lyric Float.
 

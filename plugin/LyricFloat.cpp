@@ -287,6 +287,7 @@ private:
     struct Circ { float x, y, r; };
     long frameN_ = 0; float auraAmt_ = 0;
     std::shared_ptr<ImageWrapper> planetsImg_, nebulaImg_; std::shared_ptr<ImageWrapper> milkyImg_, starImg_;
+    bool assetsReloaded_ = false;   // fonts came later (server downloads them on its first start): load once when assets.ok appears
     // word atlas for other scripts (built per song by the server): slices on private-use code points
     std::unique_ptr<Font> xf_; std::map<std::string, std::vector<uint32_t>> xw_; std::string xId_;
     bool readFont(const std::filesystem::path& dir, Font& f);
@@ -474,6 +475,10 @@ void LyricFloat::drawGlyphs(CanvasWrapper& c, const std::vector<uint32_t>& t, fl
 
 void LyricFloat::poll() {
     if (!alive_) return;
+    if (fonts_.empty() && !assetsReloaded_ && std::filesystem::exists(gameWrapper->GetDataFolder() / "lyricfloat" / "assets.ok")) {
+        assetsReloaded_ = true;
+        loadFont();
+    }
     if (!inflight_ && cv("lyricfloat_enabled")) {
         inflight_ = true;
         CurlRequest req; req.url = cvs("lyricfloat_server"); req.verb = "GET";

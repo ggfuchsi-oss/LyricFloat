@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lyric Float local server: serves the preview, reports what Spotify plays, fetches synced lyrics from LRCLIB.
-Binds 127.0.0.1 only. Sends only artist/title/album/duration to lrclib.net. Lyrics are kept in memory; the only thing
-written to disk is the current song's word atlas for other scripts (picture of the non-Latin words, see
+Binds 127.0.0.1 only. Sends only artist/title/album/duration to lrclib.net. Lyrics are kept in memory. On the first start it downloads the plugin's fonts and space pictures once from the
+Lyric Float GitHub release (fixed SHA-256) into the BakkesMod data folder. Otherwise the only thing written to disk is the current song's word atlas for other scripts (picture of the non-Latin words, see
 bakkes/atlas/word_atlas.py) in the BakkesMod data folder, replaced on the next song."""
 import hashlib, json, os, shutil, subprocess, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,6 +36,46 @@ def atlas_id(lrc):
 UA = {"User-Agent": "lyric-float-local/0.1"}
 cache = {}
 bridge = {}   # latest state from the Spotify (Spicetify) bridge, in memory only
+
+# Fonts and space pictures are too big for the bakkesplugins.com upload, so they come from the GitHub release.
+ASSET_URL = "https://github.com/ggfuchsi-oss/LyricFloat/releases/download/v1.1/LyricFloat-1.1.zip"
+ASSET_SHA256 = "8377036445c453aa2d985e6cbcfc1912c653d52b2b73735facb54fa95ed107eb"
+ASSET_PREFIX = "LyricFloat/bakkesmod/data/lyricfloat/"
+ASSETS = ["font.png", "font.txt", "glow.png", "space/milkyway.png", "space/planets.png", "space/star.png", "e0/ring.png"] + \
+    [f"{d}/{n}" for d in ("f0", "f1", "f2", "f3", "e0", "e1", "e2", "e3") for n in ("font.png", "font.txt", "glow.png")]
+
+def ensure_assets():
+    """Download the missing fonts/space pictures once. Writes assets.ok last: the plugin loads them when it sees that file."""
+    if not os.path.isdir(os.path.dirname(os.path.dirname(DATA))):
+        print("BakkesMod folder not found (%s): install BakkesMod and the plugin first." % os.path.dirname(os.path.dirname(DATA)), flush=True)
+        return
+    missing = [a for a in ASSETS if not os.path.isfile(os.path.join(DATA, a))]
+    ok = os.path.join(DATA, "assets.ok")
+    if not missing:
+        if not os.path.exists(ok): open(ok, "w").close()
+        return
+    import io, zipfile
+    print("First start: downloading fonts and space pictures (about 26 MB, only once) ...", flush=True)
+    try:
+        req = urllib.request.Request(ASSET_URL, headers=UA)
+        buf = io.BytesIO()
+        with urllib.request.urlopen(req, timeout=60) as r:
+            while True:
+                b = r.read(1 << 20)
+                if not b: break
+                buf.write(b)
+                if buf.tell() > 60_000_000: raise ValueError("download too big")
+        if hashlib.sha256(buf.getvalue()).hexdigest() != ASSET_SHA256: raise ValueError("download does not match the expected file")
+        with zipfile.ZipFile(buf) as z:
+            for a in missing:
+                dst = os.path.join(DATA, *a.split("/"))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                with open(dst + ".part", "wb") as f: f.write(z.read(ASSET_PREFIX + a))
+                os.replace(dst + ".part", dst)
+        open(ok, "w").close()
+        print("Fonts and space pictures ready (%d files). If Rocket League is already running, they load in a few seconds." % len(missing), flush=True)
+    except Exception as e:
+        print("Could not download the fonts (%s). Check your internet and start the server again." % e, flush=True)
 
 def bridge_now():
     """Fresh bridge state (< 3 s old) -> (status, position, artist, title, lrc) or None."""
@@ -138,4 +178,5 @@ H.do_POST = do_POST
 
 if __name__ == "__main__":
     print("Lyric Float server on http://127.0.0.1:%s  (keep this window open while you play)" % os.environ.get("PORT", 8765), flush=True)
+    threading.Thread(target=ensure_assets, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", 8765))), H).serve_forever()
