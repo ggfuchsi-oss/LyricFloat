@@ -1,0 +1,12 @@
+Lyric Float
+1|Show lyrics|lyricfloat_enabled
+6|Style|lyricfloat_style|Classic (whole line)@classic&Edit style (one huge word)@edit
+6|Edit style for|lyricfloat_edit_words|Every line@all&Only the chorus@hooks
+6|Edit colour|lyricfloat_edit_color|Auto (map + chorus)@auto&White metal@white&Gold@gold&Ice@ice&Lime@lime&Pink@pink
+1|Mix fonts + red big words|lyricfloat_edit_mix
+1|Glow around ball and car|lyricfloat_aura
+6|Spot|lyricfloat_spot|Smart (game decides)@smart&Next to the ball@ball&Backboard@backboard&In the air@air
+6|Karaoke|lyricfloat_karaoke|Every line, repeats pop@hooks&Every line, always@all&Off (words pop)@off
+4|Size|lyricfloat_size|80|900
+4|Glow|lyricfloat_glow|0|12
+4|Timing offset (s)|lyricfloat_offset|-5|5

@@ -1,0 +1,572 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<title>Lyric Float</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@800;900&family=Syne:wght@800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one stage (the arena, 16:9) with a control deck under it; single dark look, like a replay viewer */
+:root{
+  --bg:#0a0c13; --panel:#121624; --line:#252b40; --fg:#e9ecf6; --muted:#8b93ab; --accent:#39ff6a;
+  --display:"Syne", "Arial Black", system-ui, sans-serif;
+  --body:"IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --mono:"IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme:dark;
+}
+html,body{background:var(--bg);color:var(--fg)}
+body{font-family:var(--body);font-size:14px;line-height:1.5;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:1100px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
+h1{font-family:var(--display);font-weight:800;font-size:28px;letter-spacing:-.01em;margin:0}
+header p{margin:0;color:var(--muted);max-width:62ch}
+.stage{position:relative;width:100%;aspect-ratio:16/9;max-width:100%;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#05060b;touch-action:none;cursor:grab}
+.stage:active{cursor:grabbing}
+canvas{display:block;width:100%;height:100%}
+.hud{position:absolute;left:10px;bottom:8px;font-family:var(--mono);font-size:11px;color:#9aa3bd;pointer-events:none;text-shadow:0 1px 2px #000}
+.hud b{color:var(--fg);font-weight:500}
+.deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.group{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.btn{font:500 13px var(--body);color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:4px;padding:6px 10px;cursor:pointer}
+.seg button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.seg button:hover,.btn:hover{border-color:var(--muted)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.transport{display:flex;align-items:center;gap:10px}
+.btn.play{min-width:76px;border-color:var(--accent);color:var(--accent)}
+input[type=range]{flex:1;min-width:0;accent-color:var(--accent)}
+.time{font-family:var(--mono);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:86px;text-align:right}
+.swatch{width:28px;height:28px;border-radius:50%;padding:0;border:2px solid transparent}
+.swatch[aria-pressed="true"]{border-color:var(--fg)}
+.swatch.mixsw{background:conic-gradient(#39ff6a,#2fe6ff,#b57bff,#ff3d6e,#ffb02e,#39ff6a)}
+textarea{width:100%;box-sizing:border-box;min-height:150px;resize:vertical;font:13px/1.55 var(--mono);color:var(--fg);background:#0c0f1a;border:1px solid var(--line);border-radius:4px;padding:10px}
+.note{font-size:12.5px;color:var(--muted);margin:0}
+.row{display:flex;align-items:center;gap:10px}
+.row .val{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:56px;text-align:right}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Lyric Float</h1>
+    <p>Preview of the Rocket League lyrics plugin. Drag to turn the camera. Smart mode picks the spot like a clip editor would: next to the ball in an aerial, on the backboard near a goal, otherwise in the air where your camera looks. Each word ignites as it is sung, hooks (lines that repeat) get the karaoke fill, every line gets its own neon colour and its own spot in the arena, and the floor reflects it.</p>
+  </header>
+
+  <div class="stage" id="stage">
+    <canvas id="cv"></canvas>
+    <div class="hud" id="hud"></div>
+  </div>
+
+  <div class="group">
+    <div class="transport">
+      <button class="btn play" id="play" type="button">Pause</button>
+      <input type="range" id="scrub" min="0" max="20" step="0.01" value="0" aria-label="Song position">
+      <span class="time" id="time">0:00.0</span>
+    </div>
+  </div>
+
+  <div class="deck">
+    <div class="group">
+      <span class="label">Animation</span>
+      <div class="seg" id="style">
+        <button type="button" data-v="mix" aria-pressed="true">Clip edit (mix)</button>
+        <button type="button" data-v="rise" aria-pressed="false">Rise</button>
+        <button type="button" data-v="pop" aria-pressed="false">Word pop</button>
+        <button type="button" data-v="karaoke" aria-pressed="false">Karaoke</button>
+        <button type="button" data-v="scatter" aria-pressed="false">Assemble</button>
+      </div>
+      <span class="label">Karaoke fill (clip edit)</span>
+      <div class="seg" id="kara">
+        <button type="button" data-v="hooks" aria-pressed="true">Hooks only</button>
+        <button type="button" data-v="all" aria-pressed="false">Every line</button>
+        <button type="button" data-v="off" aria-pressed="false">Off</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="label">Where it floats</span>
+      <div class="seg" id="anchor">
+        <button type="button" data-v="mix" aria-pressed="true">Smart (game decides)</button>
+        <button type="button" data-v="goal" aria-pressed="false">Above goal</button>
+        <button type="button" data-v="center" aria-pressed="false">Midfield sky</button>
+        <button type="button" data-v="ball" aria-pressed="false">Follows ball</button>
+      </div>
+      <div class="seg" id="cam">
+        <button type="button" data-v="player" aria-pressed="true">Player cam</button>
+        <button type="button" data-v="orbit" aria-pressed="false">Free orbit</button>
+      </div>
+      <div class="seg" id="facing">
+        <button type="button" data-v="fixed" aria-pressed="true">Fixed in arena</button>
+        <button type="button" data-v="bill" aria-pressed="false">Faces camera</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="label">Colour</span>
+      <div class="seg" id="color">
+        <button type="button" class="swatch mixsw" data-v="mix" aria-pressed="true" aria-label="Neon mix, new colour per line"></button>
+        <button type="button" class="swatch" data-v="#39ff6a" style="background:#39ff6a" aria-pressed="false" aria-label="Neon green"></button>
+        <button type="button" class="swatch" data-v="#ff3d6e" style="background:#ff3d6e" aria-pressed="false" aria-label="Hot red"></button>
+        <button type="button" class="swatch" data-v="#2fe6ff" style="background:#2fe6ff" aria-pressed="false" aria-label="Cyan"></button>
+        <button type="button" class="swatch" data-v="#b57bff" style="background:#b57bff" aria-pressed="false" aria-label="Ghost purple"></button>
+        <button type="button" class="swatch" data-v="#ff8a1f" style="background:#ff8a1f" aria-pressed="false" aria-label="Orange"></button>
+      </div>
+      <div class="row"><span class="label" style="min-width:70px">Size</span><input type="range" id="size" min="120" max="460" step="10" value="340" aria-label="Letter size"><span class="val" id="sizev">340 uu</span></div>
+      <div class="row"><span class="label" style="min-width:70px">Glow</span><input type="range" id="glow" min="0" max="10" step="1" value="7" aria-label="Glow"><span class="val" id="glowv">7</span></div>
+    </div>
+  </div>
+
+  <div class="group">
+    <span class="label">Lyrics (LRC: [minutes:seconds] then the line)</span>
+    <textarea id="lrc" spellcheck="false">[00:00.50] flip reset in the city lights
+[00:04.20] ceiling shot and I never touch the ground
+[00:08.00] every touch a heartbeat
+[00:11.60] forever
+[00:13.40] every touch a heartbeat
+[00:17.00] watch it float above the goal
+[00:20.80] this is where the lyrics live
+[00:24.40] every touch a heartbeat</textarea>
+    <p class="note">These are example lines. Paste your own lyrics with timings and the preview updates as you type. Sizes are in Unreal units (uu), the game's own scale: the field is 8192 uu long, the ceiling is 2044 uu up.</p>
+  </div>
+</div>
+
+<script>
+(() => {
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const stage = document.getElementById('stage'), hud = document.getElementById('hud');
+const S = { cam:'player', kara:'hooks', style:'mix', anchor:'mix', facing:'fixed', color:'mix', size:340, glow:7, t:0, playing:true, loop:20 };
+const FONT = 'Poppins';
+// neon palette from the clip edits: [core glow, second colour for gradient lines or null]
+const NEON = [['#39ff6a',null],['#ff3d6e',null],['#ffb02e','#fff04a'],['#2fe6ff',null],['#ff4fd8','#b57bff'],['#39ff6a','#2fe6ff'],['#ff3d6e','#ffb02e'],['#b57bff',null]];
+
+// ---------- vectors ----------
+const v = (x,y,z)=>({x,y,z});
+const add=(a,b)=>v(a.x+b.x,a.y+b.y,a.z+b.z), sub=(a,b)=>v(a.x-b.x,a.y-b.y,a.z-b.z), mul=(a,s)=>v(a.x*s,a.y*s,a.z*s);
+const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z, cross=(a,b)=>v(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);
+const norm=a=>{const l=Math.hypot(a.x,a.y,a.z)||1;return mul(a,1/l)};
+const lerpV=(a,b,t)=>add(a,mul(sub(b,a),t));
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const easeOut=x=>1-Math.pow(1-x,3), easeIn=x=>x*x*x, easeExpo=x=>x>=1?1:1-Math.pow(2,-10*x);
+const spring=x=>x<=0?0:1-Math.exp(-6*x)*Math.cos(11*x);
+const bounce=x=>{const n=7.5625,d=2.75;if(x<1/d)return n*x*x;if(x<2/d)return n*(x-=1.5/d)*x+.75;if(x<2.5/d)return n*(x-=2.25/d)*x+.9375;return n*(x-=2.625/d)*x+.984375};
+
+// ---------- camera ----------
+let W=0,H=0,DPR=1, cam={pos:v(0,0,0),f:v(0,1,0),r:v(1,0,0),u:v(0,0,1),focal:1};
+const user={yaw:0,pitch:0};
+function setCam(pos,target,fov){
+  const f=norm(sub(target,pos)); const r=norm(cross(f,v(0,0,1))); const u=cross(r,f);
+  cam={pos,f,r,u,focal:(W/2)/Math.tan((fov*Math.PI/180)/2)};
+}
+function toCam(p){const d=sub(p,cam.pos);return v(dot(d,cam.r),dot(d,cam.u),dot(d,cam.f))}
+function projC(c){return {x:W/2+c.x/c.z*cam.focal,y:H/2-c.y/c.z*cam.focal,z:c.z}}
+function proj(p){const c=toCam(p);if(c.z<20)return null;return projC(c)}
+function line3(a,b){
+  let A=toCam(a),B=toCam(b),n=20;
+  if(A.z<n&&B.z<n)return; if(A.z<n){A=lerpV(A,B,(n-A.z)/(B.z-A.z))} else if(B.z<n){B=lerpV(B,A,(n-B.z)/(A.z-B.z))}
+  const p=projC(A),q=projC(B);ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);
+}
+
+// ---------- arena (Rocket League standard map, uu) ----------
+const FX=4096, FY=5120, CEIL=2044, CH=1152, GW=893, GH=642, GD=880;
+function outline(z){
+  const seq=[[FX-CH,FY],[-FX+CH,FY],[-FX,FY-CH],[-FX,-FY+CH],[-FX+CH,-FY],[FX-CH,-FY],[FX,-FY+CH],[FX,FY-CH],[FX-CH,FY]];
+  return seq.map(([x,y])=>v(x,y,z));
+}
+function drawArena(){
+  ctx.lineWidth=1;
+  ctx.beginPath();ctx.strokeStyle='rgba(90,110,170,.10)';
+  for(let x=-FX;x<=FX;x+=512)line3(v(x,-FY,0),v(x,FY,0));
+  for(let y=-FY;y<=FY;y+=512)line3(v(-FX,y,0),v(FX,y,0));
+  ctx.stroke();
+  ctx.beginPath();ctx.strokeStyle='rgba(220,230,255,.35)';ctx.lineWidth=1.4;
+  const fl=outline(0);for(let i=0;i<fl.length-1;i++)line3(fl[i],fl[i+1]);
+  line3(v(-FX,0,0),v(FX,0,0));
+  for(let i=0;i<48;i++){const a=i/48*Math.PI*2,b=(i+1)/48*Math.PI*2;line3(v(Math.cos(a)*1000,Math.sin(a)*1000,0),v(Math.cos(b)*1000,Math.sin(b)*1000,0))}
+  ctx.stroke();
+  ctx.beginPath();ctx.strokeStyle='rgba(120,140,200,.16)';ctx.lineWidth=1;
+  const cl=outline(CEIL);for(let i=0;i<cl.length-1;i++){line3(cl[i],cl[i+1]);line3(fl[i],cl[i])}
+  ctx.stroke();
+  for(const [sgn,col] of [[1,'rgba(255,150,60,.75)'],[-1,'rgba(70,160,255,.75)']]){
+    ctx.beginPath();ctx.strokeStyle=col;ctx.lineWidth=2;
+    const y0=FY*sgn,y1=(FY+GD)*sgn;
+    line3(v(-GW,y0,0),v(-GW,y0,GH));line3(v(GW,y0,0),v(GW,y0,GH));line3(v(-GW,y0,GH),v(GW,y0,GH));
+    ctx.stroke();
+    ctx.beginPath();ctx.strokeStyle=col.replace('.75','.25');ctx.lineWidth=1;
+    line3(v(-GW,y1,0),v(-GW,y1,GH));line3(v(GW,y1,0),v(GW,y1,GH));line3(v(-GW,y1,GH),v(GW,y1,GH));
+    line3(v(-GW,y0,GH),v(-GW,y1,GH));line3(v(GW,y0,GH),v(GW,y1,GH));line3(v(-GW,y1,0),v(GW,y1,0));
+    for(let k=1;k<6;k++){const x=-GW+k*GW/3;line3(v(x,y0,GH),v(x,y1,GH))}
+    ctx.stroke();
+  }
+}
+function ballAt(t){
+  const x=Math.sin(t*0.37)*2600, y=Math.sin(t*0.23+1)*3800;
+  const z=93+Math.abs(Math.sin(t*1.3))*900*(0.6+0.4*Math.sin(t*0.5));
+  return v(x,y,z);
+}
+// a simulated player: chases the ball from the blue side, goes up for aerials in some windows
+function carAt(t){
+  const lag=ballAt(t+3-0.6), b=ballAt(t+3);
+  const air=lag.z>420&&Math.sin(t*0.45)>-0.2;
+  const z=air?Math.max(17,lag.z-110):17;
+  const c=v(lag.x,lag.y-320,z);
+  const h=norm(v(b.x-c.x,b.y-c.y+0.01,0));
+  return {p:c,h,air};
+}
+// ball cam like in game: behind the car, looking past it at the ball
+function playerCam(t){
+  const car=carAt(t), b=ballAt(t+3);
+  let d=v(car.p.x-b.x,car.p.y-b.y,0); if(Math.hypot(d.x,d.y)<50)d=v(0,-1,0); d=norm(d);
+  const cs=Math.cos(user.yaw),sn=Math.sin(user.yaw); d=v(d.x*cs-d.y*sn,d.x*sn+d.y*cs,0);
+  let pos=add(car.p,add(mul(d,1100),v(0,0,380+car.p.z*0.6+user.pitch*0.5)));
+  pos=v(clamp(pos.x,-FX+120,FX-120),clamp(pos.y,-FY+120,FY-120),clamp(pos.z,60,CEIL-60));
+  const target=add(lerpV(car.p,b,0.6),v(0,0,60));
+  return {pos,target,car};
+}
+function drawCar(car){
+  const h=car.h, r=v(-h.y,h.x,0), up=v(0,0,1);
+  const C=(a,b,c)=>add(car.p,add(add(mul(h,a),mul(r,b)),mul(up,c)));
+  const L=60,Wd=42,lo=0,hi=36;
+  const P=[C(L,Wd,lo),C(L,-Wd,lo),C(-L,-Wd,lo),C(-L,Wd,lo),C(L*0.6,Wd,hi),C(L*0.6,-Wd,hi),C(-L,-Wd,hi),C(-L,Wd,hi)];
+  ctx.beginPath();ctx.strokeStyle='rgba(80,170,255,.95)';ctx.lineWidth=1.6;
+  for(const [a,b] of [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]])line3(P[a],P[b]);
+  ctx.stroke();
+  if(car.air){const q=proj(C(-L-30,0,18));if(q){ctx.fillStyle='rgba(255,170,60,.8)';ctx.beginPath();ctx.arc(q.x,q.y,3,0,Math.PI*2);ctx.fill()}}
+}
+function drawBall(p){
+  const c=toCam(p); if(c.z<20)return; const s=projC(c); const r=92.75/c.z*cam.focal;
+  const sh=proj(v(p.x,p.y,0));
+  if(sh){ctx.beginPath();ctx.fillStyle='rgba(0,0,0,.35)';ctx.ellipse(sh.x,sh.y,r*1.1,r*.35,0,0,Math.PI*2);ctx.fill()}
+  const g=ctx.createRadialGradient(s.x-r*.35,s.y-r*.4,r*.1,s.x,s.y,r);
+  g.addColorStop(0,'#f2f4fa');g.addColorStop(.6,'#9aa3b8');g.addColorStop(1,'#3b4256');
+  ctx.beginPath();ctx.fillStyle=g;ctx.arc(s.x,s.y,Math.max(r,1),0,Math.PI*2);ctx.fill();
+}
+
+// ---------- lyrics ----------
+let lines=[];
+function parseLRC(txt){
+  const out=[];
+  for(const raw of txt.split('\n')){
+    const m=raw.match(/^\s*\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/); if(!m)continue;
+    const t=+m[1]*60+ +m[2]; const text=m[3].trim(); if(text)out.push({t,text});
+  }
+  out.sort((a,b)=>a.t-b.t);
+  const key=x=>x.toLowerCase().replace(/[^\p{L}\p{N} ]/gu,'').replace(/\s+/g,' ').trim();
+  const cnt={};out.forEach(l=>{const k=key(l.text);cnt[k]=(cnt[k]||0)+1});
+  // hook = one of the MOST repeated lines (the chorus core), not everything that repeats twice
+  const top=Math.max(0,...Object.values(cnt));
+  out.forEach(l=>{const n=cnt[key(l.text)];l.hook=n>=2&&n>=top-1});
+  out.forEach((l,i)=>{const next=i+1<out.length?out[i+1].t:l.t+4.5;l.end=Math.min(next,l.t+Math.max(3.5,l.text.length*0.12+2.5));l.idx=i;l.layout=null;l.place=null});
+  lines=out;
+  S.loop=Math.max(6,(out.length?out[out.length-1].end:6)+0.6);
+  scrub.max=S.loop.toFixed(2);
+}
+function layout(l){
+  ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.font=`800 100px ${FONT}`;
+  const short=S.style==='mix'&&l.text.length<=14;
+  const text=short?l.text.toUpperCase():l.text;
+  const track=short?16:2; // letter spacing in font px: short words get the wide caps look
+  let rows=[text];
+  if(text.length>22){const mid=text.length/2;let best=-1;for(let i=0;i<text.length;i++)if(text[i]===' '&&(best<0||Math.abs(i-mid)<Math.abs(best-mid)))best=i;if(best>0)rows=[text.slice(0,best),text.slice(best+1)]}
+  const glyphs=[];let wi=0,gi=0;
+  rows.forEach((row,ri)=>{
+    const widths=[...row].map(ch=>ctx.measureText(ch).width+track);
+    const total=widths.reduce((a,b)=>a+b,0)-track;let x=-total/2;
+    let inWord=0;
+    [...row].forEach((ch,k)=>{
+      const w=widths[k];
+      if(ch===' '){wi++;inWord=0;x+=w;return}
+      glyphs.push({ch,x:x+(w-track)/2,y:(ri-(rows.length-1)/2)*-112,w,word:wi,iw:inWord++,i:gi++});
+      x+=w;
+    });
+    wi++;
+  });
+  ctx.restore();
+  // word timings: spread the sung part of the line over the words, weighted by length
+  const lens=new Array(wi).fill(0);glyphs.forEach(g=>lens[g.word]++);
+  const dur=l.end-l.t, sing=Math.max(0.6,Math.min(dur*0.78,lens.reduce((a,b)=>a+b,0)*0.11+0.4));
+  let acc=0;const tot=lens.reduce((a,b)=>a+b+1,0);l.wordT=lens.map(n=>{const s=0.05+acc/tot*sing;acc+=n+1;return s});
+  let seed=l.t*997+13;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+  glyphs.forEach(g=>{g.rx=rnd()*2-1;g.ry=rnd()*2-1;g.rz=rnd()*2-1;g.rr=rnd()*2-1});
+  const xs=glyphs.map(g=>g.x);l.minX=Math.min(...xs);l.maxX=Math.max(...xs);
+  l.layout=glyphs;return glyphs;
+}
+
+// classic single styles
+function animate(g,l,t){
+  const dur=l.end-l.t, n=l.layout.length, outT=dur-0.55;
+  let ox=0,oy=0,oz=0,sc=1,rot=0,a=1,fill=0;
+  if(S.style==='rise'){
+    const p=easeOut(clamp((t-g.i*0.035)/0.55)); oy=(1-p)*-70; a=p; sc=0.88+0.12*p;
+    oy+=Math.sin(t*1.6+g.i*0.45)*3;
+    const q=easeIn(clamp((t-outT-g.i*0.015)/0.5)); oy+=q*90; a*=1-q; sc*=1+q*0.15;
+  } else if(S.style==='pop'){
+    const x=clamp((t-g.word*0.22)/0.9); sc=Math.max(0,spring(x)); a=clamp(x*5); oy=(1-easeOut(x))*-20;
+    const q=easeIn(clamp((t-outT)/0.45)); sc*=1-q*0.6; a*=1-q;
+  } else if(S.style==='karaoke'){
+    a=easeOut(clamp(t/0.4)); const sing=clamp((t-0.15)/(dur*0.82)); const pos=sing*(n+1)-1;
+    fill=clamp(pos-g.i+1); const near=Math.max(0,1-Math.abs(pos-g.i)/2.5);
+    oy=near*14; sc=1+near*0.12;
+    const q=easeIn(clamp((t-outT)/0.45)); a*=1-q; oy-=q*30;
+  } else {
+    const p=easeExpo(clamp((t-g.i*0.02)/1.1)); const k=1-p;
+    ox=g.rx*900*k; oy=g.ry*700*k; oz=g.rz*1400*k; rot=g.rr*2.4*k; a=clamp(p*1.6); sc=0.6+0.4*p;
+    const q=clamp((t-outT-g.rr*0.1)/0.6); oy-=q*q*500; rot+=g.rr*q*1.5; a*=1-q;
+  }
+  return {ox,oy,oz,sc,rot,a,lit:S.style==='karaoke'?fill:1,dim:S.style==='karaoke'?0.55:0,split:0,echo:0};
+}
+// clip-edit mix: faint line first (karaoke), each word ignites when sung (pop / rise / drop, varied per line), then the line rises away
+function animateMix(g,l,t){
+  const dur=l.end-l.t, outT=dur-0.6, variant=l.idx%3;
+  const ws=l.wordT[g.word], x=t-ws;
+  let ox=0,oy=0,oz=0,sc=0.94,rot=0,a=easeOut(clamp(t/0.35)),lit=0,split=0,echo=0;
+  const kara=S.kara==='all'||(S.kara==='hooks'&&l.hook); let dim=kara?0.24:0;
+  if(kara){
+    // karaoke: the line waits faintly, letters fill left to right as sung, each word lifts a little
+    const xc=x-g.iw*0.055; lit=clamp(xc/0.09);
+    const bump=xc>=0?Math.exp(-xc*4.5):0; oy=bump*16; sc=0.97+0.03*lit+0.09*bump; split=bump*0.55;
+  } else if(x>=0){
+    lit=clamp(x/0.1); split=Math.exp(-x*6);
+    if(variant===0){ sc=1+0.45*Math.exp(-7*x)*Math.cos(15*x); }
+    else if(variant===1){ const e=easeOut(clamp((x-g.iw*0.035)/0.38)); oy=(1-e)*-60; sc=0.94+0.06*e; lit=clamp((x-g.iw*0.035)/0.1); }
+    else { const e=clamp((x-g.iw*0.04)/0.55); oy=(1-bounce(e))*150; lit=clamp((x-g.iw*0.04)/0.08); sc=1; }
+  } else { oy=-6; a=0; }
+  oy+=Math.sin(t*1.7+g.i*0.5)*2.5*lit;
+  const q=easeIn(clamp((t-outT-g.i*0.012)/0.55)); oy+=q*120; a*=1-q; sc*=1+q*0.18; echo=q;
+  return {ox,oy,oz,sc,rot,a,lit,dim,split,echo};
+}
+
+function hexA(h,a){const n=parseInt(h.slice(1),16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`}
+function mix(h1,h2,t){const a=parseInt(h1.slice(1),16),b=parseInt(h2.slice(1),16);const ch=s=>Math.round((a>>s&255)*(1-t)+(b>>s&255)*t);return '#'+[16,8,0].map(s=>ch(s).toString(16).padStart(2,'0')).join('')}
+function lineColors(l){ if(S.color!=='mix')return [S.color,null]; return NEON[l.idx%NEON.length]; }
+
+function drawLine(l,t,A,R,U,F,reflect){
+  const glyphs=l.layout||layout(l);
+  const k=(l.kscale||1)*S.size/100*(S.style==='mix'&&l.hook&&S.kara!=='off'?1.18:1);
+  const [c1,c2]=lineColors(l);
+  const items=[];
+  for(const g of glyphs){
+    const m=S.style==='mix'?animateMix(g,l,t):animate(g,l,t); if(m.a<=0.003)continue;
+    let w=add(add(add(A,mul(R,(g.x+m.ox)*k)),mul(U,(g.y+m.oy)*k)),mul(F,m.oz*k));
+    let Uu=U;
+    if(reflect){ if(w.z<k*60)continue; w=v(w.x,w.y,-w.z); Uu=mul(U,-1); }
+    const c=toCam(w); if(c.z<60)continue;
+    const p0=projC(c), pr=proj(add(w,mul(R,k*100))), pu=proj(add(w,mul(Uu,k*100)));
+    if(!pr||!pu)continue;
+    const span=l.maxX-l.minX||1, ct=(g.x-l.minX)/span;
+    const col=c2?mix(c1,c2,ct):c1;
+    items.push({g,m,p0,pr,pu,z:c.z,col});
+  }
+  items.sort((a,b)=>b.z-a.z);
+  ctx.font=`800 100px ${FONT}`;ctx.textAlign='center';ctx.textBaseline='middle';
+  for(const {g,m,p0,pr,pu,col} of items){
+    const a=(pr.x-p0.x)/100,b=(pr.y-p0.y)/100,c=-(pu.x-p0.x)/100,d=-(pu.y-p0.y)/100;
+    const px=Math.hypot(c,d)*100*m.sc; // letter height on screen, px
+    ctx.setTransform(DPR*a,DPR*b,DPR*c,DPR*d,DPR*p0.x,DPR*p0.y);
+    ctx.rotate(m.rot);ctx.scale(m.sc,m.sc);
+    if(reflect){ ctx.globalAlpha=0.16*m.a*Math.max(m.lit,m.dim); ctx.fillStyle=col; ctx.fillText(g.ch,0,0); ctx.globalAlpha=1; continue; }
+    // unlit: faint white letter (the karaoke "not sung yet" state)
+    if(m.lit<1&&m.dim>0){ctx.fillStyle=`rgba(230,236,255,${m.a*m.dim*(1-m.lit)})`;ctx.fillText(g.ch,0,0)}
+    if(m.lit>0){
+      const al=m.a*m.lit;
+      // echo trail while leaving
+      if(m.echo>0){for(let e=1;e<=2;e++){ctx.fillStyle=hexA(col,al*0.25*(1-e*0.3)*m.echo);ctx.fillText(g.ch,0,-e*38*m.echo)}}
+      // neon bloom: two blurred passes in the line colour, then a white-hot core
+      if(S.glow>0){
+        ctx.save();ctx.globalCompositeOperation='lighter';
+        const gf=S.glow/7;
+        ctx.shadowColor=hexA(col,Math.min(1,al));
+        ctx.fillStyle=hexA(col,al*0.35);ctx.shadowBlur=DPR*px*0.75*gf;ctx.fillText(g.ch,0,0);
+        ctx.fillStyle=hexA(col,al*0.6);ctx.shadowBlur=DPR*px*0.28*gf;ctx.fillText(g.ch,0,0);
+        ctx.fillStyle=hexA(col,al*0.9);ctx.shadowBlur=DPR*px*0.08*gf;ctx.fillText(g.ch,0,0);
+        ctx.restore();
+      } else {ctx.fillStyle=hexA(col,al);ctx.fillText(g.ch,0,0)}
+      // RGB split flash when the word ignites
+      if(m.split>0.02){ctx.save();ctx.globalCompositeOperation='lighter';
+        ctx.fillStyle=`rgba(255,40,60,${al*m.split*0.7})`;ctx.fillText(g.ch,9*m.split,0);
+        ctx.fillStyle=`rgba(40,200,255,${al*m.split*0.7})`;ctx.fillText(g.ch,-9*m.split,0);ctx.restore()}
+      ctx.fillStyle=hexA(mix(col,'#ffffff',0.62),al);ctx.fillText(g.ch,0,0);
+    }
+  }
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+
+// ---------- placement ----------
+let ballSmooth=null, focusSmooth=null, camSmooth=null;
+function placeFor(l,ball){
+  if(S.anchor==='goal')return {A:v(0,FY-260,920),n:v(0,-1,0)};
+  if(S.anchor==='center')return {A:v(0,0,1250),n:null};
+  if(S.anchor==='ball'){const target=add(ball,v(0,0,420));ballSmooth=ballSmooth?lerpV(ballSmooth,target,0.08):target;return {A:ballSmooth,n:null}}
+  // smart: decided once when the line starts, from what the player sees at that moment
+  if(!l.place)l.place=smartPlace(l);
+  const p=l.place;
+  if(p.why==='ball'){
+    // rides next to the ball, offset sideways so the ball stays visible
+    const pc=playerCam(S.t), f=norm(sub(pc.target,pc.pos)), r=norm(cross(f,v(0,0,1)));
+    const target=add(ball,add(mul(r,480*p.side),v(0,0,360)));
+    l.fs=l.fs?lerpV(l.fs,target,0.1):target;return {A:l.fs,n:null,follow:true,why:'ball',scale:0.55};
+  }
+  if(p.why==='backboard'){
+    // if the backboard stays out of view for ~0.8 s (you turned away), the line moves to the air ahead
+    const pc=playerCam(S.t);
+    l.off=!onScreen(p.A,pc,0.95)?(l.off||0)+1/60:0;
+    if(l.off>0.8){l.place={why:'air'};l.fs=p.A}
+    else return p;
+  }
+  // in the air where the camera looks: trails the camera slowly, always faces it
+  const pc=playerCam(S.t), f=norm(sub(pc.target,pc.pos)), ff=norm(v(f.x,f.y,0));
+  let target=add(pc.pos,add(mul(ff,2600),v(0,0,60)));
+  target=v(clamp(target.x,-FX+700,FX-700),clamp(target.y,-FY+500,FY-500),clamp(target.z,550,1600));
+  l.fs=l.fs?lerpV(l.fs,target,0.035):target;return {A:l.fs,n:null,follow:true,why:'air'};
+}
+// is P on the player's screen? m=1 is the screen edge, smaller = closer to the middle
+function onScreen(P,pc,m){
+  const f=norm(sub(pc.target,pc.pos)), r=norm(cross(f,v(0,0,1))), u=cross(r,f), d=sub(P,pc.pos);
+  const z=dot(d,f); if(z<200)return false;
+  const th=Math.tan(48*Math.PI/180), asp=H/W||0.5625;
+  return Math.abs(dot(d,r)/z)<th*m && Math.abs(dot(d,u)/z)<th*asp*m;
+}
+function smartPlace(l){
+  const T=l.t, b=ballAt(T+3), pc=playerCam(T), car=pc.car;
+  const f=norm(sub(pc.target,pc.pos)), ff=norm(v(f.x,f.y,0));
+  const front=(P,c=0.35)=>{const d=sub(P,pc.pos);return dot(d,f)>Math.hypot(d.x,d.y,d.z)*c};
+  // 1. aerial: ball high, you are up there going for it, ball on screen
+  if(b.z>300&&car.air&&front(b)){const r=norm(cross(f,v(0,0,1)));const side=dot(sub(b,car.p),r)>0?-1:1;return {why:'ball',side,n:null}}
+  // 2. near a goal: on the backboard (wall above the goal), if the camera looks that way
+  const NEAR=FY-2000;
+  const g=Math.abs(b.y)>NEAR?Math.sign(b.y):Math.abs(car.p.y)>NEAR?Math.sign(car.p.y):0;
+  if(g){const A=v(0,g*(FY-40),1250);if(onScreen(A,pc,0.8))return {why:'backboard',A,n:v(0,-g,0)}}
+  // 3. default: in the air where the camera looks
+  return {why:'air'};
+}
+
+// ---------- frame ----------
+function frame(){
+  const t=S.t, ball=ballAt(t+3);
+  const active=lines.filter(l=>t>=l.t&&t<l.end+0.1);
+  const cur=active[active.length-1];
+  // a line that is not showing decides its spot fresh next time it starts
+  if(S.anchor==='mix')for(const l of lines)if(!active.includes(l)&&l.place){l.place=null;l.fs=null;l.off=0}
+  const pl=cur?placeFor(cur,ball):placeFor({idx:0,t:0},ball);
+  if(S.cam==='player'){
+    const pc=playerCam(t);
+    camSmooth=camSmooth?lerpV(camSmooth,pc.pos,0.12):pc.pos;
+    focusSmooth=focusSmooth?lerpV(focusSmooth,pc.target,0.15):pc.target;
+  } else {
+  // camera: fly in front of the current line, swing slowly, push in while it plays
+  const lt=cur?clamp((t-cur.t)/Math.max(1,cur.end-cur.t)):0.5;
+  const dist=3700-650*easeOut(lt);
+  let n=pl.n;
+  if(!n){const c=v(-pl.A.x,-pl.A.y,0);const L=Math.hypot(c.x,c.y);const yaw0=(cur?cur.idx*1.9:0)+t*0.08;n=L>600?norm(c):v(Math.sin(yaw0),-Math.cos(yaw0),0)}
+  const sw=0.32*Math.sin(t*0.27+(cur?cur.idx:0))+user.yaw, cs=Math.cos(sw), sn=Math.sin(sw);
+  const dir=v(n.x*cs-n.y*sn, n.x*sn+n.y*cs, 0);
+  let want=add(pl.A,add(mul(dir,dist),v(0,0,-180+user.pitch)));
+  want=v(clamp(want.x,-FX+150,FX-150),clamp(want.y,-FY+150,FY-150),clamp(want.z,80,CEIL-80));
+  const look=lerpV(pl.A,ball,0.07);
+  camSmooth=camSmooth?lerpV(camSmooth,want,0.05):want;
+  focusSmooth=focusSmooth?lerpV(focusSmooth,look,0.07):look;
+  }
+  const kick=cur&&S.style==='mix'?10*Math.exp(-(t-cur.t)*4.5):0;
+  setCam(camSmooth,focusSmooth,96-kick);
+
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#0b1022');sky.addColorStop(1,'#05060b');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+  drawArena();
+
+  const draws=active.map(l=>{
+    const p=l===cur?pl:placeFor(l,ball); const A=p.A; let R,U,F;
+    if(S.facing==='bill'){R=cam.r;U=cam.u;F=mul(cam.f,-1)}
+    else{
+      let nn=p.n;
+      if(!nn){const d=norm(v(cam.pos.x-A.x,cam.pos.y-A.y,0));nn=l.faceN||(l.faceN=d);if(S.anchor==='ball'||S.anchor==='center'||p.follow)nn=d}
+      R=norm(cross(v(0,0,1),nn));U=v(0,0,1);F=nn;
+      if(dot(sub(cam.pos,A),nn)<0){R=mul(R,-1);F=mul(F,-1)}
+    }
+    l.kscale=p.scale||1;
+    return {l,A,R,U,F};
+  });
+  // floor reflections first, under everything
+  if(S.style==='mix')for(const d of draws)drawLine(d.l,t-d.l.t,d.A,d.R,d.U,d.F,true);
+  const ballC=toCam(ball), farText=draws.length?Math.max(...draws.map(d=>toCam(d.A).z)):0;
+  const ballFirst=ballC.z>farText;
+  const car=carAt(t);drawCar(car);
+  if(ballFirst)drawBall(ball);
+  for(const d of draws)drawLine(d.l,t-d.l.t,d.A,d.R,d.U,d.F,false);
+  if(!ballFirst)drawBall(ball);
+
+  const A=pl.A;
+  const WHY={ball:'next to the ball (aerial)',backboard:'on the backboard (near goal)',air:'in the air ahead'};
+  hud.innerHTML=`${S.anchor==='mix'&&pl.why?`spot: <b>${WHY[pl.why]}</b> · `:''}text at <b>${Math.round(A.x)}, ${Math.round(A.y)}, ${Math.round(A.z)}</b> uu${cur?` · line <b>${cur.idx+1}/${lines.length}</b>${cur.hook?' · <b>hook</b>':''}`:''}`;
+}
+
+// ---------- loop & UI ----------
+const scrub=document.getElementById('scrub'), timeEl=document.getElementById('time'), playBtn=document.getElementById('play');
+function fmt(s){const m=Math.floor(s/60);return `${m}:${(s-m*60).toFixed(1).padStart(4,'0')}`}
+let last=performance.now();
+function tick(now){
+  const dt=Math.min(0.05,(now-last)/1000);last=now;
+  if(S.playing){S.t+=dt;if(S.t>S.loop)S.t=0;scrub.value=S.t}
+  timeEl.textContent=fmt(S.t);frame();requestAnimationFrame(tick);
+}
+function resize(){
+  const r=stage.getBoundingClientRect();DPR=Math.min(2,window.devicePixelRatio||1);
+  W=r.width;H=r.height;cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);
+}
+new ResizeObserver(resize).observe(stage);
+playBtn.onclick=()=>{S.playing=!S.playing;playBtn.textContent=S.playing?'Pause':'Play'};
+scrub.oninput=()=>{S.t=+scrub.value};
+function relayout(){lines.forEach(l=>{l.layout=null;l.place=null;l.faceN=null;l.fs=null;l.off=0})}
+function seg(id,key,after){
+  const el=document.getElementById(id);
+  el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+    el.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));
+    S[key]=b.dataset.v;after&&after();});
+}
+seg('style','style',relayout);seg('kara','kara');seg('anchor','anchor',()=>{ballSmooth=null;camSmooth=null;relayout()});seg('facing','facing');seg('cam','cam',()=>{camSmooth=null;focusSmooth=null});
+seg('color','color',()=>document.documentElement.style.setProperty('--accent',S.color==='mix'?'#39ff6a':S.color));
+const size=document.getElementById('size'),glow=document.getElementById('glow');
+size.oninput=()=>{S.size=+size.value;document.getElementById('sizev').textContent=S.size+' uu'};
+glow.oninput=()=>{S.glow=+glow.value;document.getElementById('glowv').textContent=S.glow};
+const lrc=document.getElementById('lrc');lrc.oninput=()=>parseLRC(lrc.value);
+
+let drag=null;
+stage.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,yaw:user.yaw,pitch:user.pitch};stage.setPointerCapture(e.pointerId)});
+stage.addEventListener('pointermove',e=>{if(!drag)return;user.yaw=drag.yaw-(e.clientX-drag.x)*0.006;user.pitch=clamp(drag.pitch-(e.clientY-drag.y)*4,-650,1100)});
+stage.addEventListener('pointerup',()=>drag=null);stage.addEventListener('pointercancel',()=>drag=null);
+
+parseLRC(lrc.value);resize();window.LF={S,parseLRC,lrc,playBtn,scrub,frame};
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){S.playing=false;S.t=2;playBtn.textContent='Play'}
+(document.fonts?document.fonts.load(`800 100px ${FONT}`):Promise.resolve()).catch(()=>{}).then(()=>{relayout();requestAnimationFrame(tick)});
+})();
+</script>
+
+<script>
+// Local mode: follow Spotify (position via the local server) and load its synced lyrics.
+(() => {
+  const LF = window.LF; if (!LF) return;
+  const note = document.querySelector('.note');
+  let key = '', base = 0, baseAt = 0, playing = false, length = 0;
+  async function poll() {
+    try {
+      const n = await (await fetch('/now')).json();
+      if (n.title) {
+        const k = n.artist + '\u0001' + n.title;
+        if (k !== key) {
+          key = k; note.textContent = 'Loading synced lyrics for ' + n.artist + ' – ' + n.title + ' …';
+          const r = await (await fetch('/lyrics?' + new URLSearchParams({artist:n.artist,title:n.title,album:n.album||'',duration:Math.round(n.length)}))).json();
+          if (r.synced) { LF.lrc.value = r.synced; LF.parseLRC(r.synced); note.textContent = 'Synced to Spotify: ' + n.artist + ' – ' + n.title + ' (lyrics from LRCLIB).'; }
+          else { note.textContent = 'No synced lyrics found for ' + n.artist + ' – ' + n.title + '. Paste lines by hand above.'; }
+        }
+        length = n.length; base = n.position; baseAt = performance.now(); playing = n.status === 'Playing';
+      }
+    } catch (e) { note.textContent = 'Local server not reachable: ' + e; }
+    setTimeout(poll, 700);
+  }
+  function follow() {
+    if (key) {
+      const S = LF.S; S.loop = Math.max(S.loop, length || 0); LF.scrub.max = S.loop.toFixed(2);
+      S.playing = false; LF.playBtn.textContent = playing ? 'Spotify ▶' : 'Spotify ❚❚';
+      S.t = base + (playing ? (performance.now() - baseAt) / 1000 : 0);
+      LF.scrub.value = S.t;
+    }
+    requestAnimationFrame(follow);
+  }
+  poll(); follow();
+})();
+</script></body></html>

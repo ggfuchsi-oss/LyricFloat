@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+out/
+xwin/
+sdk/
+plugin/octane_mesh.h
