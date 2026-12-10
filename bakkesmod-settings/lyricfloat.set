@@ -5,8 +5,12 @@ Lyric Float
 6|Edit colour|lyricfloat_edit_color|Auto (map + chorus)@auto&White metal@white&Gold@gold&Ice@ice&Lime@lime&Pink@pink
 1|Mix fonts + red big words|lyricfloat_edit_mix
 1|Glow around ball and car|lyricfloat_aura
+1|Car flies in front of the word|lyricfloat_depth
+6|Chorus start|lyricfloat_chorusfx|Black, opens word by word@black&Off@off
+1|Glitch on every new line|lyricfloat_glitch
 6|Spot|lyricfloat_spot|Smart (game decides)@smart&Next to the ball@ball&Backboard@backboard&In the air@air
 6|Karaoke|lyricfloat_karaoke|Every line, repeats pop@hooks&Every line, always@all&Off (words pop)@off
 4|Size|lyricfloat_size|80|900
 4|Glow|lyricfloat_glow|0|12
 4|Timing offset (s)|lyricfloat_offset|-5|5
+6|Space transition|lyricfloat_dim_trans|Random@random&Black hole@blackhole&Reality crack@crack&Wormhole@wormhole&Supernova@supernova

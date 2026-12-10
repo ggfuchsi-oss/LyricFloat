@@ -2,7 +2,16 @@
 
 A BakkesMod plugin for Rocket League: the lyrics of the song you play on Spotify float around the pitch, word by word, in time with the music.
 
-**Download:** get `LyricFloat-1.0.zip` from the [Releases](../../releases) page. It has everything ready to install; the steps are below.
+![Lyric Float in action: words in the arena, then a trip into space](media/lyricfloat-demo.gif)
+
+| | |
+|---|---|
+| ![Space world](media/space.jpg) | ![Edit style in the arena](media/arena.jpg) |
+| ![Reality crack](media/cracks.jpg) | ![Wormhole](media/wormhole.jpg) |
+
+Full-quality clip: [media/lyricfloat-demo.mp4](media/lyricfloat-demo.mp4)
+
+**Download:** get `LyricFloat-1.1.zip` from the [Releases](../../releases) page. It has everything ready to install; the steps are below.
 
 > Not yet tested on Windows itself (built and tested on Linux with Proton). Reports welcome in Issues.
 
@@ -12,7 +21,9 @@ LYRIC FLOAT - Spotify lyrics flying around the Rocket League pitch
 
 The lyrics of the song you play on Spotify float in the arena, word by word, in time with the music.
 Two styles: Classic (whole line) and Edit style (one huge word at a time, like a montage edit).
-On the chorus a black hole opens and pulls you into space, with Saturn, Jupiter, Earth and more.
+On the chorus you travel into space (black void, white stars, Milky Ways, Saturn, Jupiter, Earth and more)
+and back out when the chorus ends. Four ways in and out, picked at random or locked in the menu:
+black hole, reality crack, wormhole and supernova.
 Works with any language (Russian, Arabic, Hindi, Korean, ...) when your PC has a font for it.
 
 You need: BakkesMod, Spotify desktop with Spicetify, and Python 3.
@@ -49,9 +60,10 @@ the Spicetify folder is ~/.config/spicetify/Extensions, and you run server/start
 
 CONSOLE (F6)
 ------------
-  lyricfloat_portal          open the black hole now (type it again to jump in)
+  lyricfloat_portal          open the way into space now (type it again to jump in / leave)
+  lyricfloat_dim_trans crack the way in: random / blackhole / crack / wormhole / supernova
   lyricfloat_style edit      Edit style      (classic = whole lines)
-  lyricfloat_dimension off   no black hole   (auto = on every chorus)
+  lyricfloat_dimension off   no space trips  (auto = on every chorus)
   lyricfloat_offset 0.3      lyrics later by 0.3 s (use minus for earlier)
 
 
@@ -76,7 +88,7 @@ Fonts: Anton, Abril Fatface, Pirata One (SIL OFL 1.1), Permanent Marker (Apache 
 
 ## Building from source
 
-The plugin is cross-built on Linux with clang-cl + lld-link, the MSVC CRT/SDK from [xwin](https://github.com/Jake-Shadle/xwin) and the [BakkesMod SDK](https://github.com/bakkesmodorg/BakkesModSDK); see `build.sh` (it expects them in `xwin/` and `sdk/` next to it).
+The plugin is cross-built on Linux with clang-cl + lld-link, the MSVC CRT/SDK from [xwin](https://github.com/Jake-Shadle/xwin) and the [BakkesMod SDK](https://github.com/bakkesmodorg/BakkesModSDK); see `build.sh` (it expects them in `xwin/` and `sdk/` next to it; the settings window also needs the ImGui sources from the BakkesMod plugin template in `sdk/imgui/`).
 
 `plugin/octane_mesh.h` is **not included**: it holds the Octane car shape, taken from Rocket League's own game files, which belong to Psyonix/Epic and are not mine to share. The released DLL already contains it, so the zip works as is; to build yourself you need to generate that header from your own copy of the game.
 

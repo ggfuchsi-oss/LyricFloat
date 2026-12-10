@@ -5,6 +5,8 @@
 //   line 1: status \t position \t artist \t title     then the synced LRC text.
 // Lyrics live only in memory; nothing is written to disk.
 #include "bakkesmod/plugin/bakkesmodplugin.h"
+#include "bakkesmod/plugin/pluginwindow.h"
+#include "imgui/imgui.h"
 #include "bakkesmod/wrappers/canvaswrapper.h"
 #include "bakkesmod/wrappers/GameWrapper.h"
 #include "bakkesmod/wrappers/GameEvent/ServerWrapper.h"
@@ -216,9 +218,19 @@ OctaneMesh buildOctane() {
 
 } // namespace
 
-class LyricFloat : public BakkesMod::Plugin::BakkesModPlugin {
+class LyricFloat : public BakkesMod::Plugin::BakkesModPlugin, public BakkesMod::Plugin::PluginWindow {
 public:
     void onLoad() override;
+    // own menu, F7
+    void Render() override;
+    std::string GetMenuName() override { return "lyricfloat"; }
+    std::string GetMenuTitle() override { return "Lyric Float"; }
+    void SetImGuiContext(uintptr_t ctx) override;
+    bool ShouldBlockInput() override;
+    bool IsActiveOverlay() override { return true; }
+    void OnOpen() override { menuOpen_ = true; }
+    void OnClose() override { menuOpen_ = false; }
+    bool menuOpen_ = false; double lastOk_ = -100;
     void onUnload() override { alive_ = false; }
 
 private:
@@ -229,6 +241,20 @@ private:
     void onHttp(int code, std::string body);
     void draw(CanvasWrapper canvas);
     double songTime();
+    ServerWrapper gameSv() { return gameWrapper->IsInReplay() ? (ServerWrapper)gameWrapper->GetGameEventAsReplay() : gameWrapper->GetCurrentGameState(); }
+    static BallWrapper liveBall(ServerWrapper& sv) {
+        BallWrapper b = sv.GetBall();
+        if (b.IsNull() || b.GetbHidden()) return BallWrapper(0);
+        return b;
+    }
+    CarWrapper myCar() {
+        if (!gameWrapper->IsInReplay()) { CarWrapper c = gameWrapper->GetLocalCar(); if (!c.IsNull() && c.GetbHidden()) return CarWrapper(0); return c; }
+        ServerWrapper sv = gameSv(); if (sv.IsNull()) return CarWrapper(0);
+        std::string me = gameWrapper->GetPlayerName().ToString();
+        ArrayWrapper<CarWrapper> cars = sv.GetCars();
+        for (int i = 0; i < cars.Count(); ++i) { CarWrapper c = cars.Get(i); if (!c.IsNull() && !c.GetbHidden() && c.GetOwnerName() == me) return c; }
+        return CarWrapper(0);
+    }
     bool cv(const char* n) { return cvarManager->getCvar(n).getBoolValue(); }
     float cvf(const char* n) { return cvarManager->getCvar(n).getFloatValue(); }
     std::string cvs(const char* n) { return cvarManager->getCvar(n).getStringValue(); }
@@ -260,7 +286,7 @@ private:
                      std::vector<unsigned char> m; std::vector<std::vector<std::pair<float, float>>> rows; } cm_;
     struct Circ { float x, y, r; };
     long frameN_ = 0; float auraAmt_ = 0;
-    std::shared_ptr<ImageWrapper> planetsImg_, nebulaImg_;
+    std::shared_ptr<ImageWrapper> planetsImg_, nebulaImg_; std::shared_ptr<ImageWrapper> milkyImg_, starImg_;
     // word atlas for other scripts (built per song by the server): slices on private-use code points
     std::unique_ptr<Font> xf_; std::map<std::string, std::vector<uint32_t>> xw_; std::string xId_;
     bool readFont(const std::filesystem::path& dir, Font& f);
@@ -273,15 +299,36 @@ private:
     double stormAt_ = -10, stormNext_ = 0; std::vector<std::pair<Vector2F, Vector2F>> bolt_; Vector sunDir_{1, 0, 0};
     void dimension(CanvasWrapper& c, double t);
     void dimOverlay(CanvasWrapper& c);
+    // black bars + transitions (glitch on each new line, blink to black when the chorus starts)
+    void bars(CanvasWrapper& c, double t);
+    void transOverlay(CanvasWrapper& c);
+    float glitchAmt();
+    double glitchAt_ = -10, blinkAt_ = -10, revealT_ = 0; int revealLine_ = -1, revealN_ = 0; bool revealHeat_ = false; int lastLine_ = -1; bool lastHook_ = false;
     void drawLyrics(CanvasWrapper& canvas, double t);
     int dimPhase_ = 0, dimLook_ = 0, dimCount_ = 0, lastHookIdx_ = -1;
     bool portalReq_ = false, autoDim_ = false;
     Vector portalPos_{0, 0, 0}, prevBall_{0, 0, 0}, ballVel_{0, 0, 0};
     double portalAt_ = -10, dimSince_ = -10, dimFlash_ = -10, dimLeft_ = -10, dimLast_ = 0, dimEndSong_ = 0, dimStartSong_ = 0;
     std::vector<std::pair<double, Vector>> trail_;
+    // more ways in/out of space (v23): 0 black hole, 1 reality crack, 2 wormhole, 3 supernova
+    int dimTrans_ = 0, exitKind_ = -1, lastTrans_ = -1;
+    double enterAt_ = -10, exitAt_ = -10, exitPendAt_ = -1;
+    Vector2F transO_{0, 0}, enterO_{0, 0};
+    void dimBody(CanvasWrapper& c, double t);
+    void transFx(CanvasWrapper& c);
+    void fxCracks(CanvasWrapper& c, Vector2F O, float t, float dur, unsigned seed, float W, float H);
+    void fxShards(CanvasWrapper& c, Vector2F O, float s, unsigned seed, int kind, float W, float H);
+    void fxTunnel(CanvasWrapper& c, Vector2F C, float s, float W, float H, const Circ* ball);
+    void fxNova(CanvasWrapper& c, Vector2F p, float Rs, float tt, float grow, float coll, float W, float H);
+    void fxWipe(CanvasWrapper& c, Vector2F O, float s, float W, float H);
+    void fxWorm(CanvasWrapper& c, Vector2F p, float r, float age, float W, float H);
+    void fxDisc(CanvasWrapper& c, float x, float y, float r, Col col, float a, float W, float H);
+    void fxRing(CanvasWrapper& c, float x, float y, float r, float w, Col col, float a);
+    void fxStar(CanvasWrapper& c, float x, float y, float sz, float a);
+    void fxFlash(CanvasWrapper& c, float a, float W, float H);
     Col editColor(const Line& L);
     void editWord(CanvasWrapper& c, Font& F, const std::vector<uint32_t>& txt, size_t shown, float cx, float cy, float s,
-                  Col col, float a, float glowA, float shadowA, Vector2F hole, float holeR, float whiten = 0.35f, const Warp* wp = nullptr);
+                  Col col, float a, float glowA, float shadowA, Vector2F hole, float holeR, float whiten = 0.35f, const Warp* wp = nullptr, bool carCut = false);
     void drawEdit(CanvasWrapper& c, const Line& L, double t, Vector camLoc, Vector fwd, float focal, Vector2 scr,
                   const Vector* ballLoc, float ballR, CarWrapper& car);
     std::vector<Font> fonts_;
@@ -313,6 +360,9 @@ void LyricFloat::onLoad() {
     cvarManager->registerCvar("lyricfloat_edit_words", "all", "all / hooks (edit style only for the chorus)");
     cvarManager->registerCvar("lyricfloat_edit_color", "auto", "auto / white / gold / ice / lime / pink");
     cvarManager->registerCvar("lyricfloat_edit_mix", "1", "Mix fonts and make big words red (edit style)", true, true, 0, true, 1);
+    cvarManager->registerCvar("lyricfloat_chorusfx", "black", "Chorus start: black (only ball, car, word), opening word by word / off");
+    cvarManager->registerCvar("lyricfloat_glitch", "1", "Glitch transition on every new line", true, true, 0, true, 1);
+    cvarManager->registerCvar("lyricfloat_depth", "1", "Edit style: the car flies in front of the word when it is closer than the word", true, true, 0, true, 1);
     cvarManager->registerCvar("lyricfloat_aura", "1", "Glow around ball and car in edit style: 0 off, 1 only on big words, 2 always", true, true, 0, true, 2);
     cvarManager->registerCvar("lyricfloat_server", "http://127.0.0.1:8765/rl", "Local lyric server");
     loadFont();
@@ -320,12 +370,14 @@ void LyricFloat::onLoad() {
         "Save camera + car pose for the outline preset, hides the plugin for 4 s (take a screenshot then)", PERMISSION_ALL);
     cvarManager->registerCvar("lyricfloat_dimension", "auto", "auto (black hole on each chorus) / manual / off");
     cvarManager->registerCvar("lyricfloat_dim_look", "space", "only one world now: space (planets, nebula)");
+    cvarManager->registerCvar("lyricfloat_dim_trans", "random", "Way into space: random / blackhole / crack / wormhole / supernova");
     cvarManager->registerCvar("lyricfloat_dim_len", "10", "Seconds a manual dimension lasts", true, true, 2, true, 60);
     cvarManager->registerNotifier("lyricfloat_portal", [this](std::vector<std::string>) { portalReq_ = true; },
         "Open a black hole near the ball (again: jump in now / leave the dimension)", PERMISSION_ALL);
     gameWrapper->RegisterDrawable([this](CanvasWrapper c) { draw(c); });
     poll();
-    cvarManager->log("Lyric Float loaded");
+    cvarManager->setBind("F7", "togglemenu lyricfloat");
+    cvarManager->log("Lyric Float loaded (F7 = menu)");
 }
 
 bool LyricFloat::loadFontDir(const std::filesystem::path& dir) {
@@ -384,6 +436,8 @@ void LyricFloat::loadFont() {
     if (haveEdit_) ring_ = std::make_shared<ImageWrapper>(dir / "e0" / "ring.png", true, false);
     if (std::filesystem::exists(dir / "space" / "planets.png")) planetsImg_ = std::make_shared<ImageWrapper>(dir / "space" / "planets.png", true, false);
     if (std::filesystem::exists(dir / "space" / "nebula.png")) nebulaImg_ = std::make_shared<ImageWrapper>(dir / "space" / "nebula.png", true, false);
+    if (std::filesystem::exists(dir / "space" / "milkyway.png")) milkyImg_ = std::make_shared<ImageWrapper>(dir / "space" / "milkyway.png", true, false);
+    if (std::filesystem::exists(dir / "space" / "star.png")) starImg_ = std::make_shared<ImageWrapper>(dir / "space" / "star.png", true, false);
     if (fonts_.empty()) { cvarManager->log("Lyric Float: font atlas missing in " + dir.string()); return; }
     useFont(0);
     cvarManager->log("Lyric Float: fonts loaded: " + std::to_string(fonts_.size()));
@@ -433,6 +487,7 @@ void LyricFloat::poll() {
 void LyricFloat::onHttp(int code, std::string body) {
     inflight_ = false;
     if (code != 200) return;
+    { std::lock_guard<std::mutex> g(mu_); lastOk_ = nowSec(); }
     size_t nl = body.find('\n');
     std::string head = body.substr(0, nl), lrc = nl == std::string::npos ? "" : body.substr(nl + 1);
     std::vector<std::string> f; std::stringstream ss(head); std::string x;
@@ -462,7 +517,9 @@ void LyricFloat::draw(CanvasWrapper canvas) {
     ++frameN_;
     double t = songTime();
     dimension(canvas, t);
+    bars(canvas, t);
     if (!lines_.empty()) drawLyrics(canvas, t);
+    transOverlay(canvas);
     dimOverlay(canvas);
 }
 
@@ -483,17 +540,17 @@ void LyricFloat::drawLyrics(CanvasWrapper& canvas, double t) {
     float focal = (scr.X * 0.5f) / std::tan(fov * 3.14159265f / 360.f);
 
     Vector ballLoc = camLoc; bool haveBall = false, aerial = false;
-    ServerWrapper sv = gameWrapper->GetCurrentGameState();
+    ServerWrapper sv = gameSv();
     if (!sv.IsNull()) {
-        BallWrapper ball = sv.GetBall();
+        BallWrapper ball = liveBall(sv);
         if (!ball.IsNull()) { ballLoc = ball.GetLocation(); haveBall = true; }
     }
-    CarWrapper car = gameWrapper->GetLocalCar();
+    CarWrapper car = myCar();
     if (!car.IsNull()) aerial = !car.IsOnGround() && !car.IsOnWall() && car.GetLocation().Z > 220;
 
     if (haveEdit_ && cvs("lyricfloat_style") == "edit" && (cvs("lyricfloat_edit_words") != "hooks" || cur->hook)) {
         float ballR = 92.75f;
-        if (haveBall) { BallWrapper b = sv.GetBall(); float r = b.GetRadius(); if (r > 40 && r < 400) ballR = r; }
+        if (haveBall) { BallWrapper b = liveBall(sv); float r = b.GetRadius(); if (r > 40 && r < 400) ballR = r; }
         drawEdit(canvas, *cur, t, camLoc, fwd, focal, scr, haveBall ? &ballLoc : nullptr, ballR, car);
         pl_.line = -1;
         return;
@@ -699,8 +756,9 @@ Col LyricFloat::editColor(const Line& L) {
 
 // One word, centred on (cx, cy) = middle of the capital letters. shown = letters typed so far.
 // A round hole (the ball) is cut out of every pass, so the ball sits in front of the word.
+// carCut: the car's silhouette (cm_, this frame) is cut out too, so the car flies in front of the word.
 void LyricFloat::editWord(CanvasWrapper& c, Font& F, const std::vector<uint32_t>& txt, size_t shown, float cx, float cy, float s,
-                          Col col, float a, float glowA, float shadowA, Vector2F hole, float holeR, float whiten, const Warp* wp) {
+                          Col col, float a, float glowA, float shadowA, Vector2F hole, float holeR, float whiten, const Warp* wp, bool carCut) {
     const float s0 = s;
     if (!F.font || a <= 0.003f) return;
     float w = 0;
@@ -744,6 +802,8 @@ void LyricFloat::editWord(CanvasWrapper& c, Font& F, const std::vector<uint32_t>
             c.DrawRotatedTile(img, r0, R - L + 0.6f, B - T, u + uw * j / N, v, uw / N, vh, 0.5f, 0.5f);
         }
     };
+    const bool carSil = carCut && !wp && cm_.ok && cm_.frame == frameN_ && !cm_.rows.empty();
+    std::vector<std::pair<float, float>> holes;
     auto pass = [&](bool glowImg, Col cc, float al, float ox, float oy) {
         if (al <= 0.003f) return;
         c.SetColor((char)(unsigned char)cc.r, (char)(unsigned char)cc.g, (char)(unsigned char)cc.b,
@@ -758,21 +818,36 @@ void LyricFloat::editWord(CanvasWrapper& c, Font& F, const std::vector<uint32_t>
             if (!img) { pen += g.adv * s; continue; }
             if (i < shown && txt[i] != ' ' && g.w > 0) {
                 float x = pen + g.ox * s + ox, y = base + g.oy * s + oy, gw = g.w * s, gh = g.h * s;
-                bool cut = holeR > 1 && hole.X + holeR > x && hole.X - holeR < x + gw && hole.Y + holeR > y && hole.Y - holeR < y + gh;
-                if (!cut) quad(img, x, y, gw, gh, g.u, g.v, g.w, g.h);
+                bool ballHit = holeR > 1 && hole.X + holeR > x && hole.X - holeR < x + gw && hole.Y + holeR > y && hole.Y - holeR < y + gh;
+                bool carHit = carSil && cm_.ox < x + gw && cm_.ox + cm_.gw * cm_.cs > x && cm_.oy < y + gh && cm_.oy + cm_.gh * cm_.cs > y;
+                if (!ballHit && !carHit) quad(img, x, y, gw, gh, g.u, g.v, g.w, g.h);
                 else {
                     float k = 1.f / s;   // atlas px per screen px
-                    float top = std::max(y, hole.Y - holeR), bot = std::min(y + gh, hole.Y + holeR);
+                    float top = 1e9f, bot = -1e9f;
+                    if (ballHit) { top = std::max(y, hole.Y - holeR); bot = std::min(y + gh, hole.Y + holeR); }
+                    if (carHit) { top = std::min(top, std::max(y, cm_.oy)); bot = std::max(bot, std::min(y + gh, cm_.oy + cm_.gh * cm_.cs)); }
                     quad(img, x, y, gw, top - y, g.u, g.v, g.w, (top - y) * k);
                     quad(img, x, bot, gw, y + gh - bot, g.u, g.v + (bot - y) * k, g.w, (y + gh - bot) * k);
-                    int N = std::clamp((int)((bot - top) / 3.f), 6, 64);
+                    // the covered rows: thin bands, each drawn between the holes (ball circle, car spans)
+                    float band = carHit ? std::max(cm_.cs, 2.f) : 3.f;
+                    int N = std::clamp((int)std::ceil((bot - top) / band), carHit ? 1 : 6, carHit ? 200 : 64);
                     for (int j = 0; j < N; ++j) {
                         float ya = top + (bot - top) * j / N, yb = top + (bot - top) * (j + 1) / N;
-                        float dy = ya > hole.Y ? ya - hole.Y : (yb < hole.Y ? hole.Y - yb : 0.f);
-                        float hw = dy < holeR ? std::sqrt(holeR * holeR - dy * dy) : 0.f;
-                        float l = hole.X - hw, rr = hole.X + hw, sv = g.v + (ya - y) * k, sh = (yb - ya) * k;
-                        if (l > x) { float ww = std::min(l, x + gw) - x; quad(img, x, ya, ww, yb - ya, g.u, sv, ww * k, sh); }
-                        if (rr < x + gw) { float xs = std::max(rr, x), ww = x + gw - xs; quad(img, xs, ya, ww, yb - ya, g.u + (xs - x) * k, sv, ww * k, sh); }
+                        holes.clear();
+                        if (ballHit) {
+                            float dy = ya > hole.Y ? ya - hole.Y : (yb < hole.Y ? hole.Y - yb : 0.f);
+                            if (dy < holeR) { float hw = std::sqrt(holeR * holeR - dy * dy); holes.push_back({hole.X - hw, hole.X + hw}); }
+                        }
+                        if (carHit) {
+                            int r0i = (int)std::floor((ya - cm_.oy) / cm_.cs), r1i = (int)std::floor((yb - 0.01f - cm_.oy) / cm_.cs);
+                            for (int r = std::max(0, r0i); r <= std::min(cm_.gh - 1, r1i); ++r)
+                                for (auto& sp : cm_.rows[r]) holes.push_back({cm_.ox + sp.first * cm_.cs, cm_.ox + sp.second * cm_.cs});
+                        }
+                        std::sort(holes.begin(), holes.end());
+                        float sv = g.v + (ya - y) * k, sh = (yb - ya) * k, xs = x;
+                        auto seg = [&](float a0, float a1) { if (a1 - a0 > 0.3f) quad(img, a0, ya, a1 - a0, yb - ya, g.u + (a0 - x) * k, sv, (a1 - a0) * k, sh); };
+                        for (auto& h : holes) { if (h.first > xs) seg(xs, std::min(h.first, x + gw)); xs = std::max(xs, h.second); if (xs >= x + gw) break; }
+                        if (xs < x + gw) seg(xs, x + gw);
                     }
                 }
             }
@@ -933,10 +1008,15 @@ int LyricFloat::songMood() {
 }
 
 void LyricFloat::dimension(CanvasWrapper& c, double t) {
+    dimBody(c, t);
+    if (cvs("lyricfloat_dimension") != "off") transFx(c);
+}
+
+void LyricFloat::dimBody(CanvasWrapper& c, double t) {
     double now = nowSec();
     float dt = (float)std::clamp(now - dimLast_, 0.0, 0.1); dimLast_ = now;
     std::string mode = cvs("lyricfloat_dimension");
-    if (mode == "off") { dimPhase_ = 0; trail_.clear(); portalReq_ = false; return; }
+    if (mode == "off") { dimPhase_ = 0; trail_.clear(); portalReq_ = false; exitPendAt_ = -1; return; }
     CameraWrapper cam = gameWrapper->GetCamera();
     if (cam.IsNull()) return;
     Vector camLoc = cam.GetLocation(), fwd = fwdOf(cam.GetRotation());
@@ -945,9 +1025,9 @@ void LyricFloat::dimension(CanvasWrapper& c, double t) {
     float focal = (W * 0.5f) / std::tan(fov * 3.14159265f / 360.f);
 
     bool haveBall = false; Vector bl = camLoc; float ballR = 92.75f;
-    ServerWrapper sv = gameWrapper->GetCurrentGameState();
+    ServerWrapper sv = gameSv();
     if (!sv.IsNull()) {
-        BallWrapper b = sv.GetBall();
+        BallWrapper b = liveBall(sv);
         if (!b.IsNull()) { bl = b.GetLocation(); haveBall = true; float r = b.GetRadius(); if (r > 40 && r < 400) ballR = r; }
     }
     if (haveBall) {
@@ -967,14 +1047,35 @@ void LyricFloat::dimension(CanvasWrapper& c, double t) {
         P.X = std::clamp(P.X, -3700.f, 3700.f); P.Y = std::clamp(P.Y, -4700.f, 4700.f); P.Z = std::clamp(P.Z, 260.f, 1750.f);
         portalPos_ = P; portalAt_ = now; dimPhase_ = 1;
         dimLook_ = 0;                                              // one world: space
-        cvarManager->log("[lyricfloat] black hole -> space");
+        {
+            static const char* nm[4] = {"blackhole", "crack", "wormhole", "supernova"};
+            std::string tv = cvs("lyricfloat_dim_trans");
+            int k = -1; for (int i = 0; i < 4; ++i) if (tv == nm[i]) k = i;
+            if (k < 0) {                                           // random, never the same twice in a row
+                unsigned h = ((unsigned)(now * 1000.0) * 2654435761u) >> 8;
+                k = lastTrans_ < 0 ? (int)(h % 4) : (lastTrans_ + 1 + (int)(h % 3)) % 4;
+            }
+            dimTrans_ = k; lastTrans_ = k;
+            Vector2F bp = c.ProjectF(bl); float dz = dot(sub(bl, camLoc), fwd);
+            transO_ = (dz > 120 && bp.X > 0 && bp.X < W && bp.Y > 0 && bp.Y < H) ? bp : Vector2F{W * 0.5f, H * 0.5f};
+            cvarManager->log(std::string("[lyricfloat] ") + nm[k] + " -> space");
+        }
     };
     auto enter = [&]() {
-        dimPhase_ = 2; dimSince_ = now; dimFlash_ = now; trail_.clear(); stormNext_ = now + 0.6;
+        dimPhase_ = 2; dimSince_ = now; if (dimTrans_ == 0) dimFlash_ = now; trail_.clear(); stormNext_ = now + 0.6;
+        enterAt_ = now; exitPendAt_ = -1;
+        { float dz = dot(sub(portalPos_, camLoc), fwd); enterO_ = dz > 150 ? c.ProjectF(portalPos_) : Vector2F{W * 0.5f, H * 0.5f}; }
+        if (dimTrans_ == 1) enterO_ = transO_;
         Vector hf = V(fwd.X, fwd.Y, 0); float l = std::sqrt(dot(hf, hf)); hf = l > 0.05f ? mul(hf, 1 / l) : V(1, 0, 0);
         sunDir_ = add(mul(hf, 0.995f), V(0, 0, 0.07f));          // sun ahead, just over the horizon
     };
-    auto leave = [&]() { dimPhase_ = 0; dimFlash_ = now; dimLeft_ = now; trail_.clear(); autoDim_ = false; };
+    auto leaveNow = [&]() { dimPhase_ = 0; if (dimTrans_ == 0) dimFlash_ = now; dimLeft_ = now; trail_.clear(); autoDim_ = false;
+                            exitKind_ = dimTrans_; exitAt_ = now; exitPendAt_ = -1; };
+    auto leave = [&]() {                                           // crack + supernova play their exit over space first
+        if (dimPhase_ != 2) return;
+        if (dimTrans_ == 0 || dimTrans_ == 2) leaveNow(); else if (exitPendAt_ < 0) exitPendAt_ = now;
+    };
+    if (dimPhase_ == 2 && exitPendAt_ >= 0 && now - exitPendAt_ >= (dimTrans_ == 1 ? 0.55 : 0.9)) leaveNow();
     if (portalReq_) {
         portalReq_ = false;
         if (dimPhase_ == 0) { openPortal(); autoDim_ = false; }
@@ -982,14 +1083,22 @@ void LyricFloat::dimension(CanvasWrapper& c, double t) {
         else leave();
     }
     if (mode == "auto" && !lines_.empty()) {
-        if (dimPhase_ == 0 && now - dimLeft_ > 2.0) {
+        // a chorus = hook lines no more than 15 s apart (other lines in between are part of it), so a
+        // repeated line between verses does not start a new trip every few seconds (v24, "effects spam")
+        const double GAP = 15.0;
+        if (dimPhase_ == 0 && now - dimLeft_ > 10.0) {
+            double prevHook = -1e9;
             for (size_t i = 0; i < lines_.size(); ++i) {
                 const Line& L = lines_[i];
-                if (!L.hook || (i > 0 && lines_[i - 1].hook)) continue;          // chorus start only
+                if (!L.hook) continue;
+                bool start = L.t - prevHook > GAP; prevHook = L.t;
+                if (!start) continue;                                            // chorus start only
                 if (t >= L.t - 1.4 && t < L.t - 0.5 && lastHookIdx_ != L.idx) {
                     lastHookIdx_ = L.idx;
-                    size_t k = i; while (k + 1 < lines_.size() && lines_[k + 1].hook) ++k;
-                    dimEndSong_ = lines_[k].end; dimStartSong_ = L.t;
+                    size_t k = i;
+                    for (size_t m = i + 1; m < lines_.size(); ++m)
+                        if (lines_[m].hook) { if (lines_[m].t - lines_[k].t <= GAP) k = m; else break; }
+                    dimEndSong_ = std::max(lines_[k].end, L.t + 8.0); dimStartSong_ = L.t;
                     openPortal(); autoDim_ = dimPhase_ == 1;
                     break;
                 }
@@ -998,7 +1107,7 @@ void LyricFloat::dimension(CanvasWrapper& c, double t) {
         if (dimPhase_ == 2 && autoDim_ && (t > dimEndSong_ + 0.2 || t < dimStartSong_ - 4.0)) leave();
     }
     if (dimPhase_ == 2 && !autoDim_ && now - dimSince_ > cvf("lyricfloat_dim_len")) leave();
-    if (dimPhase_ == 2 && now - dimSince_ > 30) leave();
+    if (dimPhase_ == 2 && now - dimSince_ > (autoDim_ ? 60 : 30)) leave();
 
     // --- portal moves onto the ball's path, the ball enters ---
     const float PR = 260.f;
@@ -1006,7 +1115,8 @@ void LyricFloat::dimension(CanvasWrapper& c, double t) {
     if (dimPhase_ == 1) {
         float age = (float)(now - portalAt_);
         pr = PR * (1 - std::pow(1 - std::clamp(age / 0.5f, 0.f, 1.f), 3.f));
-        if (haveBall) {
+        if (dimTrans_ == 1 || dimTrans_ == 3) { if (age > (dimTrans_ == 1 ? 0.75f : 1.1f)) enter(); }   // crack / supernova: on a timer
+        else if (haveBall) {
             if (age > 0.5f) {
                 Vector goal = add(bl, mul(ballVel_, 0.12f));
                 float k = 1 - std::exp(-dt * (0.6f + 3.f * (age - 0.5f)));
@@ -1015,7 +1125,7 @@ void LyricFloat::dimension(CanvasWrapper& c, double t) {
             Vector d = sub(bl, portalPos_);
             if (age > 0.25f && dot(d, d) < (pr * 0.75f) * (pr * 0.75f)) enter();
         }
-        if (age > 4.5f) enter();
+        if (age > 4.5f && dimPhase_ == 1) enter();
     }
     if (dimPhase_ == 0) return;
 
@@ -1025,10 +1135,20 @@ void LyricFloat::dimension(CanvasWrapper& c, double t) {
         float d = dot(sub(bl, camLoc), fwd);
         if (d > 120) { Vector2F p = c.ProjectF(bl); ball = {p.X, p.Y, ballR * focal / d}; ballVis = p.X > -ball.r && p.X < W + ball.r && p.Y > -ball.r && p.Y < H + ball.r; }
     }
-    CarWrapper car = gameWrapper->GetLocalCar();
+    CarWrapper car = myCar();
     float dCar = 0; carMask(c, car, camLoc, fwd, W, dCar);
     Rotator r0{0, 0, 0};
 
+    if (dimPhase_ == 1 && dimTrans_ != 0) {
+        if (dimTrans_ == 1) return;                                // crack: transFx draws it over the arena
+        float d = dot(sub(portalPos_, camLoc), fwd);
+        if (d < 150) return;
+        Vector2F p = c.ProjectF(portalPos_);
+        float age = (float)(now - portalAt_);
+        if (dimTrans_ == 2) fxWorm(c, p, pr * focal / d, age, W, H);
+        else fxNova(c, p, 90.f * focal / d, age, 0.8f, 0.3f, W, H);
+        return;
+    }
     if (dimPhase_ == 1) {
         float d = dot(sub(portalPos_, camLoc), fwd);
         if (d < 150) return;
@@ -1146,21 +1266,32 @@ void LyricFloat::dimension(CanvasWrapper& c, double t) {
     static std::vector<std::pair<Vector, float>> stars = [] {
         std::vector<std::pair<Vector, float>> o; unsigned s = 12345u;
         auto rnd = [&]() { s = s * 1664525u + 1013904223u; return (s >> 8) / 16777216.f; };
-        for (int i = 0; i < 520; ++i) {
+        for (int i = 0; i < 5200; ++i) {
             float z = rnd() * 2 - 1, a = rnd() * 6.2831853f, q = std::sqrt(1 - z * z);
             o.push_back({V(q * std::cos(a), q * std::sin(a), z), rnd()});
         }
         return o;
     }();
     auto drawStars = [&](float minZ, float k) {
+        static const Col sc[6] = {{232, 238, 255}, {244, 247, 255}, {255, 255, 255}, {255, 255, 255}, {255, 252, 245}, {255, 246, 232}};   // white dots, faint hint only
         for (size_t i = 0; i < stars.size(); ++i) {
             const Vector& dir = stars[i].first; float b = stars[i].second;
             if (dot(dir, fwd) < 0.1f || dir.Z < minZ) continue;
             Vector2F p = c.ProjectF(add(camLoc, mul(dir, 40000.f)));
-            if (p.X < 0 || p.Y < 0 || p.X > W || p.Y > H || inHole(p.X, p.Y)) continue;
-            float tw = 0.65f + 0.35f * std::sin((float)now * (1.5f + 3 * b) + i);
-            float sz = (b > 0.93f ? 3.f : b > 0.7f ? 2.f : 1.2f) * u;
-            c.SetColor((char)ub(200 + 55 * b), (char)ub(210 + 45 * b), (char)255, (char)ub(255 * k * tw * (0.35f + 0.65f * b)));
+            if (p.X < -40 || p.Y < -40 || p.X > W + 40 || p.Y > H + 40 || inHole(p.X, p.Y)) continue;
+            float bb = std::pow(b, 3.f);                                  // most stars faint, a few bright
+            float tw = 0.7f + 0.3f * std::sin((float)now * (1.2f + 3 * b) + i * 1.7f);
+            const Col& cc = sc[(i * 7919u) % 6];
+            if (b > 0.996f && starImg_) {                                 // the brightest: glow + spikes
+                float sz = (16.f + 18.f * (b - 0.996f) / 0.004f) * u * (0.9f + 0.1f * tw);
+                c.SetColor((char)ub(cc.r), (char)ub(cc.g), (char)ub(cc.b), (char)ub(255 * k * (0.75f + 0.25f * tw)));
+                c.SetPosition(Vector2F{p.X - sz / 2, p.Y - sz / 2});
+                c.DrawRotatedTile(starImg_.get(), r0, sz, sz, 0, 0, 256, 256, 0.5f, 0.5f);
+                continue;
+            }
+            if (p.X < 0 || p.Y < 0 || p.X > W || p.Y > H) continue;
+            float sz = (b > 0.9f ? 2.6f : b > 0.6f ? 1.8f : 1.2f) * u;
+            c.SetColor((char)ub(cc.r), (char)ub(cc.g), (char)ub(cc.b), (char)ub(255 * k * tw * (0.25f + 0.75f * bb)));
             c.SetPosition(Vector2F{p.X - sz / 2, p.Y - sz / 2}); c.FillBox(Vector2F{sz, sz});
         }
     };
@@ -1200,8 +1331,28 @@ void LyricFloat::dimension(CanvasWrapper& c, double t) {
         };
         float yaw0 = std::atan2(sunDir_.Y, sunDir_.X);
         auto skyDir = [&](float dyaw, float elevDeg) { float e = elevDeg / 57.2958f, y = yaw0 + dyaw; return V(std::cos(e) * std::cos(y), std::cos(e) * std::sin(y), std::sin(e)); };
+        // milky way: a 360 x 90 deg panorama (elevation +70 .. -20), drawn as small sky patches so it follows the view
+        if (milkyImg_) {
+            const int NS = 192, NV = 18; const float PI2 = 6.2831853f, step = PI2 / NS, TW = 6144.f, TH = 1536.f;
+            for (int k = 0; k < NS; ++k) {
+                float yc = (k + 0.5f) * step;
+                for (int j = 0; j < NV; ++j) {
+                    float eT = 70.f - 90.f * j / NV, eB = 70.f - 90.f * (j + 1) / NV, eM = (eT + eB) / 2;
+                    Vector dT = skyDir(yc, eT), dB = skyDir(yc, eB), dL = skyDir(yc - step / 2, eM), dR = skyDir(yc + step / 2, eM);
+                    if (dot(dT, fwd) < 0.15f || dot(dB, fwd) < 0.15f || dot(dL, fwd) < 0.15f || dot(dR, fwd) < 0.15f) continue;
+                    Vector2F pT = c.ProjectF(add(camLoc, mul(dT, 40000.f))), pB = c.ProjectF(add(camLoc, mul(dB, 40000.f)));
+                    Vector2F pL = c.ProjectF(add(camLoc, mul(dL, 40000.f))), pR = c.ProjectF(add(camLoc, mul(dR, 40000.f)));
+                    // shared edges, snapped to whole pixels: no overlap lines, no gaps
+                    float xa = std::round(std::min(pL.X, pR.X)), xb = std::round(std::max(pL.X, pR.X));
+                    float ya = std::round(std::min(pT.Y, pB.Y)), yb = std::round(std::max(pT.Y, pB.Y));
+                    float x0 = xa, w = xb - xa, y0 = ya, h = yb - ya;
+                    bool flip = pR.X < pL.X;
+                    tile(milkyImg_.get(), x0, y0, w, h, flip ? (k + 1) * TW / NS : k * TW / NS, j * TH / NV, flip ? -TW / NS : TW / NS, TH / NV, Col{255, 255, 255}, 235);
+                }
+            }
+        }
         // nebulas (two, on opposite sides)
-        if (nebulaImg_) {
+        if (false && nebulaImg_) {                     // v22: no nebula clouds, user wants black void + white stars
             const float nb[2][3] = {{0.25f, 12.f, 0.f}, {3.3f, -4.f, 1.f}};
             for (auto& n : nb) {
                 Vector d = skyDir(n[0], n[1]);
@@ -1209,25 +1360,25 @@ void LyricFloat::dimension(CanvasWrapper& c, double t) {
                 Vector2F p = c.ProjectF(add(camLoc, mul(d, 40000.f)));
                 float w = focal * 2.1f, h = w * 0.5f;
                 Col tint = n[2] > 0.5f ? Col{150, 200, 255} : Col{255, 255, 255};
-                tile(nebulaImg_.get(), p.X - w / 2, p.Y - h / 2, w, h, n[2] > 0.5f ? 2048.f : 0.f, 0, n[2] > 0.5f ? -2048.f : 2048.f, 1024, tint, 235);
+                tile(nebulaImg_.get(), p.X - w / 2, p.Y - h / 2, w, h, n[2] > 0.5f ? 4096.f : 0.f, 0, n[2] > 0.5f ? -4096.f : 4096.f, 2048, tint, 235);
             }
         }
         drawStars(-2.f, 1.f);
         // planets (baked, light from the upper left): yaw from where you entered, elevation, size (degrees), atlas cell
         if (planetsImg_) {
             struct Pl { float dyaw, elev, rad, u, v, w, h; };
-            static const Pl P[7] = {{0.42f, 13, 6.5f, 0, 0, 1024, 512},     // saturn
-                                    {-0.70f, 21, 5.5f, 1024, 0, 512, 512},  // jupiter
-                                    {1.30f, 9, 4.0f, 1536, 0, 512, 512},    // earth
-                                    {-1.45f, 7, 3.2f, 0, 512, 512, 512},    // neptune
-                                    {2.25f, 16, 2.4f, 512, 512, 512, 512},  // mars
-                                    {-2.35f, 25, 2.8f, 1024, 512, 512, 512},// moon
-                                    {3.05f, 12, 5.0f, 1536, 512, 512, 512}};// rose
+            static const Pl P[7] = {{0.42f, 13, 6.5f, 0, 0, 2048, 1024},       // saturn
+                                    {-0.70f, 21, 5.5f, 2048, 0, 1024, 1024},   // jupiter
+                                    {1.30f, 9, 4.0f, 3072, 0, 1024, 1024},     // earth
+                                    {-1.45f, 7, 3.2f, 0, 1024, 1024, 1024},    // neptune
+                                    {2.25f, 16, 2.4f, 1024, 1024, 1024, 1024}, // mars
+                                    {-2.35f, 25, 2.8f, 2048, 1024, 1024, 1024},// moon
+                                    {3.05f, 12, 5.0f, 3072, 1024, 1024, 1024}};// rose
             for (auto& pl : P) {
                 Vector d = skyDir(pl.dyaw, pl.elev);
                 if (dot(d, fwd) < 0.1f) continue;
                 Vector2F p = c.ProjectF(add(camLoc, mul(d, 40000.f)));
-                float k = focal * std::tan(pl.rad / 57.2958f) / (0.46f * 512.f);   // screen px per atlas px
+                float k = focal * std::tan(pl.rad / 57.2958f) / (0.46f * 1024.f);   // screen px per atlas px
                 float w = pl.w * k, h = pl.h * k;
                 tile(planetsImg_.get(), p.X - w / 2, p.Y - h / 2, w, h, pl.u, pl.v, pl.w, pl.h, Col{255, 255, 255}, 255);
             }
@@ -1261,6 +1412,341 @@ void LyricFloat::dimension(CanvasWrapper& c, double t) {
         c.SetColor((char)ub(rc.r), (char)ub(rc.g), (char)ub(rc.b), (char)170);
         float sz = ball.r * 4.f; c.SetPosition(Vector2F{ball.x - sz / 2, ball.y - sz / 2});
         c.DrawRotatedTile(ring_.get(), r0, sz, sz, 0, 0, 512, 512, 0.5f, 0.5f);
+    }
+}
+
+// ---------- more ways in / out of space (v23) ----------
+static float hsh(unsigned i, unsigned k) { unsigned h = i * 374761393u + k * 668265263u; h = (h ^ (h >> 13)) * 1274126177u; return ((h ^ (h >> 16)) & 0xffffff) / 16777216.f; }
+
+void LyricFloat::fxFlash(CanvasWrapper& c, float a, float W, float H) {
+    if (a < 0.02f) return;
+    c.SetColor((char)255, (char)255, (char)255, (char)ub(255 * std::min(1.f, a)));
+    c.SetPosition(Vector2F{0, 0}); c.FillBox(Vector2F{W, H});
+}
+void LyricFloat::fxDisc(CanvasWrapper& c, float x, float y, float r, Col col, float a, float W, float H) {
+    if (r < 0.5f || a < 0.01f) return;
+    c.SetColor((char)ub(col.r), (char)ub(col.g), (char)ub(col.b), (char)ub(255 * a));
+    Circ q{x, y, r}; fillMasked(c, W, H, &q, false, nullptr);
+}
+void LyricFloat::fxRing(CanvasWrapper& c, float x, float y, float r, float w, Col col, float a) {
+    if (a < 0.01f || r < 1) return;
+    c.SetColor((char)ub(col.r), (char)ub(col.g), (char)ub(col.b), (char)ub(255 * a));
+    const int N = 64; Vector2F prev{};
+    for (int i = 0; i <= N; ++i) {
+        float an = i * 6.2831853f / N; Vector2F q{x + r * std::cos(an), y + r * std::sin(an)};
+        if (i) c.DrawLine(prev, q, std::max(1.f, w));
+        prev = q;
+    }
+}
+void LyricFloat::fxStar(CanvasWrapper& c, float x, float y, float sz, float a) {
+    if (!starImg_ || sz < 2 || a < 0.01f) return;
+    c.SetColor((char)255, (char)255, (char)255, (char)ub(255 * std::min(1.f, a)));
+    c.SetPosition(Vector2F{x - sz / 2, y - sz / 2});
+    Rotator r0{0, 0, 0}; c.DrawRotatedTile(starImg_.get(), r0, sz, sz, 0, 0, 256, 256, 0.5f, 0.5f);
+}
+
+// cracks = edges of a jittered polar grid around O; the shards later break along the same grid
+static const int CNA = 12, CNR = 10;
+static const float CRAD[CNR] = {0, 60, 150, 290, 480, 740, 1080, 1500, 2000, 2700};
+static void crackGrid(Vector2F O, unsigned seed, float u, Vector2F v[CNR][CNA]) {
+    for (int j = 0; j < CNR; ++j)
+        for (int k = 0; k < CNA; ++k) {
+            float a = k * 6.2831853f / CNA + (hsh(seed + k, 1) - 0.5f) * 0.36f + (hsh(seed + k * 31 + j, 2) - 0.5f) * 0.16f;
+            float rr = CRAD[j] * u * (1 + (hsh(seed + j * 17 + k, 3) - 0.5f) * 0.3f);
+            v[j][k] = Vector2F{O.X + rr * std::cos(a), O.Y + rr * std::sin(a)};
+        }
+}
+void LyricFloat::fxCracks(CanvasWrapper& c, Vector2F O, float t, float dur, unsigned seed, float W, float H) {
+    float u = std::max(0.5f, H / 1080.f), diag = std::hypot(W, H);
+    Vector2F v[CNR][CNA]; crackGrid(O, seed, u, v);
+    float g = std::pow(std::min(1.f, t / dur), 1.6f) * 1.05f * diag;
+    auto dist = [&](Vector2F a) { return std::hypot(a.X - O.X, a.Y - O.Y); };
+    auto edge = [&](Vector2F a, Vector2F b, float grow, unsigned e) {
+        float da = dist(a), db = dist(b);
+        if (std::min(da, db) > grow) return;
+        if (da > db) { std::swap(a, b); std::swap(da, db); }
+        float f = db <= grow ? 1.f : (grow - da) / std::max(1e-3f, db - da);
+        float L = std::hypot(b.X - a.X, b.Y - a.Y); if (L < 0.5f) return;
+        float nx = -(b.Y - a.Y) / L, ny = (b.X - a.X) / L;
+        Vector2F pts[4] = {a, {}, {}, b};
+        for (int q = 1; q <= 2; ++q) {
+            float j = (hsh(e, q) - 0.5f) * 0.22f * L;
+            pts[q] = Vector2F{a.X + (b.X - a.X) * q / 3.f + nx * j, a.Y + (b.Y - a.Y) * q / 3.f + ny * j};
+        }
+        float tot = f * 3;
+        for (int i = 0; i < 3 && tot > i; ++i) {
+            Vector2F p0 = pts[i], p1 = pts[i + 1]; float ff = std::min(1.f, tot - i);
+            p1 = Vector2F{p0.X + (p1.X - p0.X) * ff, p0.Y + (p1.Y - p0.Y) * ff};
+            float fa = std::max(0.25f, 1 - 0.6f * dist(p0) / diag);
+            c.SetColor((char)210, (char)230, (char)255, (char)ub(70 * fa)); c.DrawLine(p0, p1, 6 * u);
+            c.SetColor((char)255, (char)255, (char)255, (char)ub(235 * fa)); c.DrawLine(p0, p1, std::max(1.f, 1.6f * u + 0.5f));
+        }
+    };
+    for (int j = 0; j < CNR - 1; ++j)
+        for (int k = 0; k < CNA; ++k) {
+            edge(v[j][k], v[j + 1][k], g, j * 97 + k);
+            if (j >= 1 && hsh(j, k + 40) > 0.2f + 0.08f * j) edge(v[j][k], v[j][(k + 1) % CNA], g - 90 * u, j * 131 + k + 7);
+        }
+}
+// kind 0 = black glass (going in), 1 = pieces of space with stars (going out)
+void LyricFloat::fxShards(CanvasWrapper& c, Vector2F O, float s, unsigned seed, int kind, float W, float H) {
+    float u = std::max(0.5f, H / 1080.f);
+    Vector2F v[CNR][CNA]; crackGrid(O, seed, u, v);
+    for (int j = 0; j < CNR - 1; ++j)
+        for (int k = 0; k < CNA; ++k) {
+            Vector2F q[4] = {v[j][k], v[j][(k + 1) % CNA], v[j + 1][(k + 1) % CNA], v[j + 1][k]};
+            float cx = (q[0].X + q[1].X + q[2].X + q[3].X) / 4, cy = (q[0].Y + q[1].Y + q[2].Y + q[3].Y) / 4;
+            float ss = std::max(0.f, s - 0.16f * j / 9.f);
+            float dx = cx - O.X, dy = cy - O.Y, dl = std::max(1.f, std::hypot(dx, dy));
+            unsigned id = j * 13 + k; float h1 = hsh(id, 5), h2 = hsh(id, 6), h3 = hsh(id, 7);
+            float sp = (250 + 700 * h1) * u;
+            float px = cx + dx / dl * sp * ss, py = cy + dy / dl * sp * ss - 220 * u * h2 * ss + 0.5f * 2600 * u * ss * ss;
+            float rot = (h3 - 0.5f) * 7 * ss, sc = 1 - 0.35f * std::min(1.f, ss);
+            float al = ss < 0.55f ? 1.f : std::max(0.f, 1 - (ss - 0.55f) / 0.5f);
+            if (al <= 0) continue;
+            float cr = std::cos(rot), sr = std::sin(rot);
+            Vector2F P[4];
+            for (int i = 0; i < 4; ++i) { float x = q[i].X - cx, y = q[i].Y - cy; P[i] = Vector2F{px + (x * cr - y * sr) * sc, py + (x * sr + y * cr) * sc}; }
+            float b = 14 * h2;
+            if (kind == 0) c.SetColor((char)ub(16 + b), (char)ub(18 + b), (char)ub(26 + b), (char)ub(255 * al));
+            else c.SetColor((char)ub(3 + b / 3), (char)ub(4 + b / 3), (char)ub(9 + b / 2), (char)ub(255 * al));
+            c.FillTriangle(P[0], P[1], P[2]); c.FillTriangle(P[0], P[2], P[3]);
+            if (kind == 1) {
+                c.SetColor((char)255, (char)255, (char)255, (char)ub(220 * al));
+                for (int d = 0; d < 3; ++d) {
+                    float a1 = hsh(id, 10 + d) * 0.8f, a2 = hsh(id, 20 + d) * 0.8f;
+                    c.SetPosition(Vector2F{P[0].X + (P[1].X - P[0].X) * a1 + (P[3].X - P[0].X) * a2, P[0].Y + (P[1].Y - P[0].Y) * a1 + (P[3].Y - P[0].Y) * a2});
+                    c.FillBox(Vector2F{2.5f * u + 0.5f, 2.5f * u + 0.5f});
+                }
+            }
+            c.SetColor((char)235, (char)242, (char)255, (char)ub(150 * al));
+            for (int i = 0; i < 4; ++i) c.DrawLine(P[i], P[(i + 1) % 4], std::max(1.f, 1.2f * u + 0.4f));
+        }
+}
+void LyricFloat::fxWorm(CanvasWrapper& c, Vector2F p, float r, float age, float W, float H) {
+    if (r < 2 || p.X < -3 * r || p.X > W + 3 * r || p.Y < -3 * r || p.Y > H + 3 * r) return;
+    float u = std::max(0.5f, H / 1080.f); const float PI2 = 6.2831853f;
+    for (int i = 0; i < 28; ++i) {                                 // dust pulled in
+        float f = std::fmod(age * 0.8f + hsh(i, 1), 1.f), rr = r * (2.4f - 1.35f * f), an = hsh(i, 2) * PI2 + f * 1.6f;
+        float sz = (3 + 4 * f) * u;
+        c.SetColor((char)200, (char)225, (char)255, (char)ub(230 * f));
+        c.SetPosition(Vector2F{p.X + rr * std::cos(an) - sz / 2, p.Y + rr * std::sin(an) - sz / 2}); c.FillBox(Vector2F{sz, sz});
+    }
+    fxDisc(c, p.X, p.Y, r, Col{4, 7, 18}, 0.94f, W, H);
+    for (int arm = 0; arm < 3; ++arm) {                            // spiral arms
+        Vector2F prev{};
+        for (int i = 0; i < 40; ++i) {
+            float f = i / 39.f, rr = r * (0.08f + 0.88f * f), an = arm * 2.0944f + age * 3.f + f * 4.2f;
+            Vector2F q{p.X + rr * std::cos(an), p.Y + rr * std::sin(an)};
+            if (i) { c.SetColor((char)150, (char)195, (char)255, (char)ub(40 + 120 * f)); c.DrawLine(prev, q, std::max(1.f, r * 0.05f * (0.4f + f))); }
+            prev = q;
+        }
+    }
+    for (int pass = 0; pass < 2; ++pass) {                         // rim: glow, then white core
+        if (pass == 0) c.SetColor((char)150, (char)200, (char)255, (char)110); else c.SetColor((char)255, (char)255, (char)255, (char)245);
+        Vector2F prev{};
+        for (int i = 0; i <= 64; ++i) {
+            float an = i / 64.f * PI2, k = 1 + 0.025f * std::sin(an * 5 + age * 7);
+            Vector2F q{p.X + r * k * std::cos(an), p.Y + r * k * std::sin(an)};
+            if (i) c.DrawLine(prev, q, pass == 0 ? std::max(2.f, r * 0.16f) : std::max(1.5f, r * 0.04f));
+            prev = q;
+        }
+    }
+}
+void LyricFloat::fxTunnel(CanvasWrapper& c, Vector2F C, float s, float W, float H, const Circ* ball) {
+    const float dur = 0.85f, PI2 = 6.2831853f; float u = std::max(0.5f, H / 1080.f);
+    float bg = s < dur * 0.6f ? 1.f : std::max(0.f, 1 - (s - dur * 0.6f) / (dur * 0.4f));
+    c.SetColor((char)2, (char)3, (char)10, (char)ub(255 * bg));
+    fillMasked(c, W, H, nullptr, true, ball);                      // car + ball stay visible
+    const float k = 70.f * u;
+    for (int i = 0; i < 22; ++i) {
+        float z = std::fmod(i / 22.f - s * 2.f + 10.f, 1.f) + 0.04f, R = k / z;
+        if (R > 3000 * u) continue;
+        float a = std::min(1.f, (1 - z) * 1.6f) * std::min(1.f, z / 0.14f) * bg, cz = 1 - z;
+        float w = std::clamp(1.2f * u / z, 1.f, 6.f);
+        for (int pass = 0; pass < 2; ++pass) {
+            if (pass == 0) c.SetColor((char)ub(60 + 175 * cz), (char)ub(110 + 135 * cz), (char)255, (char)ub(70 * a));
+            else c.SetColor((char)240, (char)247, (char)255, (char)ub(200 * a));
+            Vector2F prev{};
+            for (int j = 0; j <= 40; ++j) {
+                float an = j / 40.f * PI2 + i * 0.4f + s * 3, rr = R * (1 + 0.03f * std::sin(an * 6 + i));
+                Vector2F q{C.X + rr * std::cos(an), C.Y + rr * std::sin(an)};
+                if (j) c.DrawLine(prev, q, pass == 0 ? w * 3 : std::max(1.f, w * 0.7f));
+                prev = q;
+            }
+        }
+    }
+    for (int i = 0; i < 48; ++i) {                                 // streaks
+        float z = std::fmod(hsh(i, 1) - s * 2.6f + 10.f, 1.f) + 0.05f, an = hsh(i, 2) * PI2;
+        float r1 = k / z, r2 = k / (z + 0.12f);
+        c.SetColor((char)255, (char)255, (char)255, (char)ub(150 * bg * std::min(1.f, z / 0.1f)));
+        c.DrawLine(Vector2F{C.X + r2 * std::cos(an), C.Y + r2 * std::sin(an)}, Vector2F{C.X + r1 * std::cos(an), C.Y + r1 * std::sin(an)}, std::clamp(0.8f * u / z, 1.f, 3.f));
+    }
+    float L = (30 + 420 * std::pow(s / dur, 3.f)) * u;              // light at the end of the tunnel
+    const float lm[6] = {2.2f, 1.7f, 1.3f, 1.0f, 0.75f, 0.5f}, la[6] = {0.10f, 0.14f, 0.2f, 0.3f, 0.45f, 0.75f};
+    for (int i = 0; i < 6; ++i) fxDisc(c, C.X, C.Y, L * lm[i], Col{235, 242, 255}, la[i] * bg, W, H);
+    fxStar(c, C.X, C.Y, L * 6, bg);
+}
+void LyricFloat::fxNova(CanvasWrapper& c, Vector2F p, float Rs, float tt, float grow, float coll, float W, float H) {
+    float u = std::max(0.5f, H / 1080.f), sz, br;
+    if (tt < grow) { float q = 1 - tt / grow; sz = Rs * (0.15f + 0.85f * (1 - q * q)); br = 0.7f + 0.3f * std::sin(tt * 40); }
+    else {
+        float f = std::min(1.f, (tt - grow) / coll); sz = Rs * (1 - 0.8f * f * f); br = 1;
+        for (int i = 0; i < 4; ++i) fxRing(c, p.X, p.Y, Rs * (3.2f - 2.2f * std::fmod(f * 1.6f + i / 4.f, 1.f)), 1.5f * u + 1, Col{255, 240, 220}, 0.43f * f);
+    }
+    const float hm[5] = {9, 6, 4, 2.5f, 1.5f}, ha[5] = {0.055f, 0.12f, 0.24f, 0.43f, 0.7f};
+    for (int i = 0; i < 5; ++i) fxDisc(c, p.X, p.Y, sz * hm[i], Col{255, 235, 210}, ha[i] * br, W, H);
+    fxStar(c, p.X, p.Y, sz * 12 * (0.85f + 0.15f * br), br);
+    fxDisc(c, p.X, p.Y, sz, Col{255, 250, 240}, 1.f, W, H);
+}
+void LyricFloat::fxWipe(CanvasWrapper& c, Vector2F O, float s, float W, float H) {
+    const float dur = 1.0f; float u = std::max(0.5f, H / 1080.f);
+    float f = std::min(1.f, s / dur), q = 1 - f, Rw = (1 - q * q * q) * std::hypot(W, H) * 1.15f;
+    float wa = std::max(0.f, 1 - s / (dur * 0.75f));
+    if (wa > 0.01f) {                                              // white light outside the shock ring
+        c.SetColor((char)255, (char)252, (char)245, (char)ub(255 * wa));
+        float band = std::max(2.f, H / 420.f);
+        auto box = [&](float xa, float ya, float xb, float yb) { if (xb - xa < 0.5f) return; c.SetPosition(Vector2F{xa, ya}); c.FillBox(Vector2F{xb - xa, yb - ya}); };
+        for (float y = 0; y < H; y += band) {
+            float yb = std::min(y + band, H), dy = (y + yb) * 0.5f - O.Y, h2 = Rw * Rw - dy * dy;
+            if (h2 <= 0) { box(0, y, W, yb); continue; }
+            float hw = std::sqrt(h2);
+            box(0, y, std::clamp(O.X - hw, 0.f, W), yb); box(std::clamp(O.X + hw, 0.f, W), y, W, yb);
+        }
+    }
+    float ba = std::max(0.f, 1 - s / dur), bw = 34 * u * (1 + f);
+    fxRing(c, O.X, O.Y, Rw, bw * 2.2f, Col{255, 245, 230}, 0.3f * ba);
+    fxRing(c, O.X, O.Y, Rw, bw, Col{255, 250, 240}, 0.92f * ba);
+    fxRing(c, O.X, O.Y, std::max(0.f, Rw - bw), bw * 0.6f, Col{170, 205, 255}, 0.6f * ba);
+    fxStar(c, O.X, O.Y, 520 * u * (1 - f), 1.f);
+}
+void LyricFloat::transFx(CanvasWrapper& c) {
+    double now = nowSec();
+    Vector2 scr = c.GetSize(); float W = (float)scr.X, H = (float)scr.Y, u = std::max(0.5f, H / 1080.f);
+    Vector2F C{W * 0.5f, H * 0.5f};
+    unsigned seed = (unsigned)(portalAt_ * 10.0);
+    auto masks = [&](Circ& bc) -> bool {                           // car mask for this frame + ball circle
+        CameraWrapper cam = gameWrapper->GetCamera(); if (cam.IsNull()) return false;
+        Vector camLoc = cam.GetLocation(), fwd = fwdOf(cam.GetRotation());
+        float fov = cam.GetFOV(); if (fov < 20 || fov > 150) fov = 90;
+        float focal = (W * 0.5f) / std::tan(fov * 3.14159265f / 360.f);
+        CarWrapper car = myCar(); float dCar = 0; carMask(c, car, camLoc, fwd, W, dCar);
+        ServerWrapper sv = gameSv(); if (sv.IsNull()) return false;
+        BallWrapper b = liveBall(sv); if (b.IsNull()) return false;
+        Vector bl = b.GetLocation(); float d = dot(sub(bl, camLoc), fwd); if (d < 120) return false;
+        float r = b.GetRadius(); if (r < 40 || r > 400) r = 92.75f;
+        Vector2F p = c.ProjectF(bl); bc = Circ{p.X, p.Y, r * focal / d}; return true;
+    };
+    if (dimPhase_ == 1 && dimTrans_ == 1) fxCracks(c, transO_, (float)(now - portalAt_), 0.75f, seed, W, H);
+    if (dimPhase_ == 2) {
+        float s = (float)(now - enterAt_);
+        if (dimTrans_ == 1 && s < 1.15f) { fxShards(c, enterO_, s, seed, 0, W, H); fxFlash(c, std::exp(-s * 14.f) * 0.8f, W, H); }
+        if (dimTrans_ == 2 && s < 0.85f) {
+            float f = std::min(1.f, s / 0.5f); Circ bc{0, 0, 0}; bool hb = masks(bc);
+            fxTunnel(c, Vector2F{enterO_.X + (C.X - enterO_.X) * f, enterO_.Y + (C.Y - enterO_.Y) * f}, s, W, H, hb ? &bc : nullptr);
+        }
+        if (dimTrans_ == 3 && s < 1.0f) fxWipe(c, enterO_, s, W, H);
+        if (exitPendAt_ >= 0) {
+            float e = (float)(now - exitPendAt_);
+            if (dimTrans_ == 1) fxCracks(c, C, e, 0.5f, seed + 3, W, H);
+            if (dimTrans_ == 3) fxNova(c, C, 28.f * u, e, 0.6f, 0.3f, W, H);
+        }
+    }
+    if (dimPhase_ == 0 && exitKind_ > 0) {
+        float s = (float)(now - exitAt_);
+        if (exitKind_ == 1 && s < 1.15f) { fxShards(c, C, s, seed + 3, 1, W, H); fxFlash(c, std::exp(-s * 14.f) * 0.6f, W, H); }
+        if (exitKind_ == 2 && s < 0.85f) { Circ bc{0, 0, 0}; bool hb = masks(bc); fxTunnel(c, C, s, W, H, hb ? &bc : nullptr); }
+        if (exitKind_ == 3 && s < 1.0f) fxWipe(c, C, s, W, H);
+    }
+}
+
+// ---------- black bars + transitions ----------
+float LyricFloat::glitchAmt() {
+    float p = (float)(nowSec() - glitchAt_) / 0.26f;
+    if (p < 0 || p >= 1) return 0.f;
+    return (1 - p) * ((frameN_ / 2) % 2 ? 1.f : 0.45f);          // stutter
+}
+
+void LyricFloat::bars(CanvasWrapper& c, double t) {
+    double now = nowSec();
+    // which line is on, and did a new one / the chorus just start
+    int li = -1; bool hook = false;
+    for (auto& l : lines_) if (t >= l.t - 0.05 && t < l.end + 0.3) { li = l.idx; hook = l.hook; }
+    if (li != lastLine_ && li != -1) {
+        bool chorusIn = hook && !lastHook_;
+        std::string fx = cvs("lyricfloat_chorusfx");
+        if (chorusIn && fx != "off") {
+            blinkAt_ = now; revealLine_ = li;
+            revealHeat_ = false;
+            ++revealN_;
+            for (auto& l : lines_) if (l.idx == li) revealT_ = l.wordT.empty() ? l.t : l.wordT[0];
+        }
+        else if (cv("lyricfloat_glitch")) glitchAt_ = now;
+    }
+    if (li != -1) { lastLine_ = li; lastHook_ = hook; }
+    else if (lastLine_ != -1 && t > 0) { lastLine_ = -1; lastHook_ = false; }
+
+    // reveal: black everywhere except the ball and the car (the word is drawn on top later). The first sung
+    // word stays in the black; every next word snaps a band in the middle wider (on the beat of the lyrics).
+    float e = (float)(now - blinkAt_);
+    if (e < 0 || e >= 6.f || revealLine_ < 0) return;
+    static const float fr[5] = {0.f, 0.10f, 0.30f, 0.58f, 1.f};
+    int k = 0; double lastW = revealT_;
+    for (auto& l : lines_) {
+        if (l.idx < revealLine_ || l.idx > revealLine_ + 3) continue;
+        for (double w : l.wordT) if (w > revealT_ + 0.05 && w <= t) { ++k; lastW = std::max(lastW, w); }
+    }
+    float open;
+    if (e > 4.5f) open = 1.f;                                                  // a held note: don't stay black forever
+    else if (k == 0) open = 0.f;
+    else {
+        k = std::min(k, 4);
+        float u = std::clamp((float)(t - lastW) / 0.07f, 0.f, 1.f);         // each step snaps open in 70 ms
+        open = fr[k - 1] + (fr[k] - fr[k - 1]) * u * u * (3 - 2 * u);
+    }
+    if (open >= 0.999f) return;
+    Vector2 scr = c.GetSize(); float W = (float)scr.X, H = (float)scr.Y;
+    float half = open * H * 0.5f, mid = H * 0.5f;
+    CameraWrapper cam = gameWrapper->GetCamera();
+    Circ ball{0, 0, 0}; bool haveBall = false;
+    if (!cam.IsNull()) {
+        Vector camLoc = cam.GetLocation(), fwd = fwdOf(cam.GetRotation());
+        float fov = cam.GetFOV(); if (fov < 20 || fov > 150) fov = 90;
+        float focal = (W * 0.5f) / std::tan(fov * 3.14159265f / 360.f);
+        ServerWrapper sv = gameSv();
+        if (!sv.IsNull()) {
+            BallWrapper bw = liveBall(sv);
+            if (!bw.IsNull()) {
+                Vector bl = bw.GetLocation(); float d = dot(sub(bl, camLoc), fwd);
+                float r = bw.GetRadius(); if (!(r > 40 && r < 400)) r = 92.75f;
+                if (d > 120) { Vector2F p = c.ProjectF(bl); ball = Circ{p.X, p.Y, r * focal / d}; haveBall = true; }
+            }
+        }
+        CarWrapper car = myCar();
+        float dCar = 0; carMask(c, car, camLoc, fwd, W, dCar);
+    }
+    c.SetColor((char)0, (char)0, (char)0, (char)255);
+    fillMasked(c, W, H, nullptr, true, haveBall ? &ball : nullptr, 0.f, mid - half);
+    fillMasked(c, W, H, nullptr, true, haveBall ? &ball : nullptr, mid + half, H);
+}
+
+// drawn over the lyrics: the glitch stripes
+void LyricFloat::transOverlay(CanvasWrapper& c) {
+    double now = nowSec();
+    Vector2 scr = c.GetSize(); float W = (float)scr.X, H = (float)scr.Y;
+    float g = glitchAmt();
+    if (g <= 0.01f) return;
+    unsigned seed = (unsigned)(now * 30.0) * 2654435761u ^ (unsigned)(glitchAt_ * 1000.0);
+    auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (float)(seed >> 8) / 16777216.f; };
+    int n = 5 + (int)(rnd() * 7);
+    for (int i = 0; i < n; ++i) {
+        float y = rnd() * H, h = H * (0.004f + 0.04f * rnd() * rnd());
+        float k = rnd();
+        Col cc = k < 0.35f ? Col{255, 40, 200} : k < 0.7f ? Col{40, 230, 255} : k < 0.85f ? Col{255, 255, 255} : Col{0, 0, 0};
+        float x0 = rnd() < 0.5f ? 0.f : rnd() * W * 0.5f, w = W * (0.3f + 0.7f * rnd());
+        c.SetColor((char)(unsigned char)cc.r, (char)(unsigned char)cc.g, (char)(unsigned char)cc.b,
+                   (char)(unsigned char)std::clamp(g * (0.25f + 0.45f * rnd()) * 255.f, 0.f, 255.f));
+        c.SetPosition(Vector2F{x0, y}); c.FillBox(Vector2F{std::min(w, W - x0), h});
     }
 }
 
@@ -1394,6 +1880,17 @@ void LyricFloat::drawEdit(CanvasWrapper& c, const Line& L, double t, Vector camL
     float kf = 1.f - std::exp(-dt * (eSpot_ == 2 ? 6.f : 3.f));
     anchor_.X += (target.X - anchor_.X) * kf; anchor_.Y += (target.Y - anchor_.Y) * kf;
 
+    // depth: the word "stands" where it is anchored (at the ball, or beside the car in the air). If the car is
+    // closer to the camera than that, the car's silhouette is cut out of the word (car flies in front of it).
+    bool carFront = false;
+    if (cv("lyricfloat_depth") && !car.IsNull() && (ew_.key != -1 || ewPrev_.key != -1)) {
+        float wordD = 2500.f;
+        if (eSpot_ == 2) wordD = dot(sub(eAirPos_, camLoc), fwd);
+        else if (eSpot_ == 0 && ballVis && ballLoc) wordD = dot(sub(*ballLoc, camLoc), fwd);
+        float dCar = 0;
+        if (carMask(c, car, camLoc, fwd, W, dCar)) carFront = dCar < wordD - 60.f;
+    }
+
     if (ew_.key != -1 && ew_.f) {
         Font& F = *ew_.f;
         float w1 = 0; for (uint32_t ch : ew_.txt) { auto it = F.glyphs.find(ch); w1 += it != F.glyphs.end() ? it->second.adv : F.size * 0.5f; }
@@ -1435,8 +1932,15 @@ void LyricFloat::drawEdit(CanvasWrapper& c, const Line& L, double t, Vector camL
                      hole, holeR, ew_.whiten, &wp);
         } else {
             ew_.cx = cx; ew_.cy = cy; ew_.s = s * settle;
+            if (float gl = glitchAmt(); gl > 0.01f) {                          // glitch: red / cyan copies split apart
+                float off = 0.016f * W * gl, jit = ((frameN_ * 7919) % 11 - 5) * 0.002f * W * gl;
+                editWord(c, F, ew_.txt, shown, cx - off + jit, cy, s * settle, Col{255, 20, 70}, 0.6f * gl, 0.f, 0.f,
+                         bp, ballVis ? bR * 0.98f : 0.f, 0.f, nullptr, carFront);
+                editWord(c, F, ew_.txt, shown, cx + off + jit, cy, s * settle, Col{20, 230, 255}, 0.6f * gl, 0.f, 0.f,
+                         bp, ballVis ? bR * 0.98f : 0.f, 0.f, nullptr, carFront);
+            }
             editWord(c, F, ew_.txt, shown, cx, cy, s * settle, ew_.col, 1.f, ew_.emph ? glowS * (0.45f + 0.55f * flash) : 0.f, 1.f,
-                     bp, ballVis ? bR * 0.98f : 0.f, ew_.whiten);
+                     bp, ballVis ? bR * 0.98f : 0.f, ew_.whiten, nullptr, carFront);
         }
     }
 
@@ -1450,7 +1954,7 @@ void LyricFloat::drawEdit(CanvasWrapper& c, const Line& L, double t, Vector camL
                 float sc = ewPrev_.s * (1 + (0.06f + 0.09f * i) * (0.3f + p * 2.2f));
                 editWord(c, *ewPrev_.f, ewPrev_.txt, ewPrev_.txt.size(), ewPrev_.cx, ewPrev_.cy, sc, ewPrev_.col,
                          a * (i == 0 ? 0.7f : 0.35f / i), 0.f, i == 0 ? 0.5f : 0.f, bp, ewPrev_.board ? 0.f : (ballVis ? bR * 0.98f : 0.f), ewPrev_.whiten,
-                         ewPrev_.board ? &ewPrev_.wp : nullptr);
+                         ewPrev_.board ? &ewPrev_.wp : nullptr, carFront);
             }
         }
     }
@@ -1565,3 +2069,5 @@ void LyricFloat::doSnap(CanvasWrapper& c) {
     }
     cvarManager->log("Lyric Float snap " + std::to_string(snapN_) + " saved. Take the screenshot NOW (F12), plugin hidden for 4 s.");
 }
+
+#include "menu.inc"
